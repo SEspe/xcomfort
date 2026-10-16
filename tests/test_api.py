@@ -57,14 +57,14 @@ def test_set_heatingmode_does_not_raise_when_shc_unreachable(make_api):
 def test_set_temperature_does_not_raise_when_shc_unreachable(make_api):
     api = reply_with(make_api(), [{}])
     api.heating_status = {"zone1": {"heating": True, "setpoint": 20.0}}
-    assert run(api.set_temperture("zone1", 21.5)) is False
+    assert run(api.set_temperature("zone1", 21.5)) is False
     assert api.heating_status["zone1"]["setpoint"] == 20.0
 
 
 def test_set_temperature_updates_setpoint_on_success(make_api):
     api = reply_with(make_api(), {"status": "ok"})
     api.heating_status = {"zone1": {"heating": True, "setpoint": 20.0}}
-    assert run(api.set_temperture("zone1", 21.5)) is True
+    assert run(api.set_temperature("zone1", 21.5)) is True
     assert api.heating_status["zone1"]["setpoint"] == 21.5
 
 
