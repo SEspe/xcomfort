@@ -24,23 +24,37 @@ async def async_setup_entry(hass, config_entry):
         config_entry.data["username"], config_entry.data["password"], config_entry.data["scan_interval"])
     await coordinator.xc.connect()
     await coordinator.async_refresh()
-    hass.data[DOMAIN] = coordinator
+
+    # One coordinator per config entry, so several zones of the same SHC (each
+    # its own entry) can coexist instead of overwriting a single slot.
+    hass.data.setdefault(DOMAIN, {})[config_entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
 
-    async def async_service1(service_call):
-        await coordinator.xc.debug()
+    # The service is global, not per entry; register it once and let it dump
+    # every configured coordinator.
+    if not hass.services.has_service(DOMAIN, "save_status_files"):
+        async def async_save_status_files(service_call):
+            coordinators = hass.data.get(DOMAIN, {}).values()
+            multiple = len(coordinators) > 1
+            for coord in coordinators:
+                # Keep the plain filenames for a single entry; disambiguate by
+                # zone only when more than one entry would clobber them.
+                suffix = f"_{coord.xc.zone}" if multiple else ""
+                await coord.xc.debug(suffix)
 
-    hass.services.async_register(DOMAIN,"save_status_files",async_service1,)
+        hass.services.async_register(DOMAIN, "save_status_files", async_save_status_files)
     return True
 
 async def async_unload_entry(hass, config_entry):
     """Unload the entry so it can be reloaded or removed without restarting HA."""
     unloaded = await hass.config_entries.async_unload_platforms(config_entry, PLATFORMS)
     if unloaded:
-        # The service closes over this entry's coordinator, so it goes with it.
-        hass.services.async_remove(DOMAIN, "save_status_files")
-        hass.data.pop(DOMAIN, None)
+        hass.data[DOMAIN].pop(config_entry.entry_id, None)
+        # Remove the shared service only once the last entry is gone.
+        if not hass.data[DOMAIN]:
+            hass.services.async_remove(DOMAIN, "save_status_files")
+            hass.data.pop(DOMAIN, None)
     return unloaded
 
 class XCDataUpdateCoordinator(DataUpdateCoordinator):
@@ -49,7 +63,7 @@ class XCDataUpdateCoordinator(DataUpdateCoordinator):
         if stat_interval == 0:
             stat_interval = 1
         self.xc = xcomfortAPI(session, url, zone, username, password, stat_interval)
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=scan_interval))
+        super().__init__(hass, _LOGGER, name=f"{DOMAIN} {zone}", update_interval=timedelta(seconds=scan_interval))
 
     async def _async_update_data(self):
         try:

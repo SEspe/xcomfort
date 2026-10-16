@@ -22,7 +22,7 @@ _MAX_HEATING_ZONES = 10
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    coordinator = hass.data[DOMAIN]
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
     await coordinator.xc.get_zones()
 
     entities = []

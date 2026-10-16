@@ -234,12 +234,17 @@ class xcomfortAPI:
         """Return True if device data is available."""
         return bool(self.devices)
 
-    async def debug(self):
-        """Write the raw SHC payloads to the config dir for troubleshooting."""
+    async def debug(self, suffix=""):
+        """Write the raw SHC payloads to the config dir for troubleshooting.
+
+        ``suffix`` keeps the files of different zones apart (e.g. '_hz_2') when
+        more than one entry is configured; it is empty for a single entry, so
+        the filenames stay as documented.
+        """
         for filename, payload in (
             ("xcomfort_devices", self.devices),
             ("xcomfort_log_stats", self.log_stats),
             ("xcomfort_physical_devices", self.physical_devices),
         ):
-            async with aiofiles.open(filename, "w") as file:
+            async with aiofiles.open(filename + suffix, "w") as file:
                 await file.write(json.dumps(payload, indent=4))
