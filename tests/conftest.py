@@ -46,6 +46,11 @@ class _BinarySensorEntity:
     pass
 
 
+class _CoordinatorEntity:
+    def __init__(self, coordinator):
+        self.coordinator = coordinator
+
+
 _ensure("aiohttp", ClientSession=_ClientSession,
         ClientConnectionError=_ClientConnectionError,
         BasicAuth=lambda **kwargs: None)
@@ -61,6 +66,9 @@ _ensure("homeassistant.components.light", ATTR_BRIGHTNESS="brightness",
 _ensure("homeassistant.components.binary_sensor",
         BinarySensorEntity=_BinarySensorEntity,
         BinarySensorDeviceClass=types.SimpleNamespace(MOTION="motion"))
+_ensure("homeassistant.helpers")
+_ensure("homeassistant.helpers.update_coordinator",
+        CoordinatorEntity=_CoordinatorEntity)
 
 COMPONENT = REPO / "custom_components" / "xcomfort"
 
