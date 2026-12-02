@@ -10,12 +10,44 @@ pulls the SHC message-log stats. All of that lives here now.
 each refresh, so the base classes below only add what is specific to xComfort.
 """
 
+import logging
+
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
 
 # The SHC message-log diagnostics (log_stats) are keyed by an adapter id that
 # is the device's own id with this prefix swapped in.
 _STATS_KEY_FROM = "xCo"
 _STATS_KEY_TO = "hdm:xComfort Adapter"
+
+
+def unclaimed(hass, config_entry, platform, entities):
+    """Drop the entities another config entry already owns.
+
+    Several zones of one SHC are separate entries, but battery and system
+    diagnostics cover the whole SHC, and a device, scene or radiator can be
+    listed in more than one zone. Each entry would then build the same unique
+    id, and Home Assistant would reject every copy after the first with an
+    error. The entry that registered an id first keeps it; the others skip it.
+    """
+    registry = er.async_get(hass)
+    kept = []
+    for entity in entities:
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, entity.unique_id)
+        if entity_id is not None:
+            owner = registry.async_get(entity_id).config_entry_id
+            if owner != config_entry.entry_id:
+                _LOGGER.debug(
+                    "%s %s is already provided by another entry, skipping",
+                    platform, entity.unique_id,
+                )
+                continue
+        kept.append(entity)
+    return kept
 
 
 class XComfortEntity(CoordinatorEntity):

@@ -5,7 +5,7 @@ import logging
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity
+from .entity import XComfortDeviceEntity, unclaimed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     for index, device in enumerate(coordinator.data):
         if any(t in device['type'] for t in _LIGHT_TYPES):
             entities.append(xcLight(coordinator, index, device['id'], device['name'], device['type']))
-    async_add_entities(entities)
+    async_add_entities(unclaimed(hass, config_entry, "light", entities))
 
 
 class xcLight(XComfortDeviceEntity, LightEntity):
@@ -40,13 +40,21 @@ class xcLight(XComfortDeviceEntity, LightEntity):
 
     @property
     def is_on(self):
+        value = self._value
+        if value is None:
+            # No data row for this device (e.g. the list changed): unknown,
+            # not 'on'.
+            return None
         if self._is_dimmer:
-            return bool(self._value != "0")
-        return bool(self._value == 'ON')
+            return value != "0"
+        return value == 'ON'
 
     @property
     def brightness(self):
-        return int(255 * float(self._value) / 100)
+        try:
+            return int(255 * float(self._value) / 100)
+        except (TypeError, ValueError):
+            return None
 
     @property
     def color_mode(self):

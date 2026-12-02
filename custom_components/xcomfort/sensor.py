@@ -16,7 +16,7 @@ from homeassistant.const import (
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, XComfortEntity
+from .entity import XComfortDeviceEntity, XComfortEntity, unclaimed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     if coordinator.xc.get_battery_status():
         entities.append(xcBatteryStatus(coordinator))
 
-    async_add_entities(entities)
+    async_add_entities(unclaimed(hass, config_entry, "sensor", entities))
 
 
 class xcTemperature(XComfortDeviceEntity, SensorEntity):

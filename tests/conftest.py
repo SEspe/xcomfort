@@ -67,6 +67,7 @@ _ensure("homeassistant.components.binary_sensor",
         BinarySensorEntity=_BinarySensorEntity,
         BinarySensorDeviceClass=types.SimpleNamespace(MOTION="motion", SMOKE="smoke"))
 _ensure("homeassistant.helpers")
+_ensure("homeassistant.helpers.entity_registry", async_get=lambda hass: None)
 _ensure("homeassistant.helpers.update_coordinator",
         CoordinatorEntity=_CoordinatorEntity)
 

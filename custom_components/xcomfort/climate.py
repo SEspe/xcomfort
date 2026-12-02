@@ -12,6 +12,7 @@ from homeassistant.const import ATTR_TEMPERATURE, PRECISION_HALVES, UnitOfTemper
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .entity import unclaimed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,21 +26,30 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
     await coordinator.xc.get_zones()
 
+    # query() degrades to [{}] when the SHC cannot be reached, and zones_list
+    # starts out as an empty dict, so keep only real zone records.
+    zones = coordinator.xc.zones_list
+    zones = [z for z in zones if isinstance(z, dict) and z.get('zoneId')] if isinstance(zones, list) else []
+
     entities = []
     for n in range(_MAX_HEATING_ZONES):
         zone_id = config_entry.data.get(f"heating_zone{n}", "")
         if not zone_id:
             continue
         radiator = config_entry.data.get(f"heating_zone{n}_radiator", "")
-        zone = next((z for z in coordinator.xc.zones_list if z['zoneId'] == zone_id), None)
-        if zone is None:
+        zone = next((z for z in zones if z['zoneId'] == zone_id), None)
+        if zone is None and zones:
+            # The SHC answered, but without this zone: it was removed there.
             _LOGGER.warning("Heating zone %s not found on the SHC", zone_id)
             continue
+        # Without a zone list (SHC briefly unreachable) the thermostat is still
+        # created, named by its id, rather than dropping the whole platform.
+        name = zone.get('zoneName', zone_id) if zone else zone_id
         is_room_thermostat = (n == 0)
         entities.append(
-            xcThermostat(coordinator, radiator, zone['zoneName'], zone_id, is_room_thermostat)
+            xcThermostat(coordinator, radiator, name, zone_id, is_room_thermostat)
         )
-    async_add_entities(entities)
+    async_add_entities(unclaimed(hass, config_entry, "climate", entities))
 
 
 class xcThermostat(CoordinatorEntity, ClimateEntity):
@@ -71,7 +81,13 @@ class xcThermostat(CoordinatorEntity, ClimateEntity):
         self._update_attr()
 
     async def async_set_temperature(self, **kwargs):
-        await self.coordinator.xc.set_temperature(self._heating_zone, kwargs.get(ATTR_TEMPERATURE))
+        temperature = kwargs.get(ATTR_TEMPERATURE)
+        if await self.coordinator.xc.set_temperature(self._heating_zone, temperature):
+            # Show the new target right away instead of snapping back to the
+            # old one until the next diagnostics scan.
+            self._attr_target_temperature = temperature
+        else:
+            _LOGGER.error("Can't set temperature %s", self._heating_zone)
         self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode):
@@ -97,7 +113,10 @@ class xcThermostat(CoordinatorEntity, ClimateEntity):
         status = self.coordinator.xc.heating_status.get(self._heating_zone, {})
         if status.get('heating') == 'heating':
             self._attr_hvac_mode = HVACMode.HEAT
-            self._attr_target_temperature = float(status['setpoint'])
+            try:
+                self._attr_target_temperature = float(status['setpoint'])
+            except (KeyError, TypeError, ValueError):
+                self._attr_target_temperature = None
         elif status:
             self._attr_hvac_mode = HVACMode.OFF
             self._attr_target_temperature = None

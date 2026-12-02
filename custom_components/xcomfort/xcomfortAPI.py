@@ -8,6 +8,7 @@ dictated by the controller and is reproduced here unchanged.
 
 import logging
 import json
+import os
 import aiohttp
 import aiofiles
 
@@ -216,7 +217,8 @@ class xcomfortAPI:
         if not await self._command('ClimateFunction/setSetpoint', [zone_id, str(temp)]):
             _LOGGER.debug("set_temperature %s failed", zone_id)
             return False
-        self.heating_status[zone_id]['setpoint'] = temp
+        # The zone may not have been polled yet (filled by the diagnostics scan).
+        self.heating_status.setdefault(zone_id, {})['setpoint'] = temp
         self.stat_scan_now = True
         return True
 
@@ -225,7 +227,9 @@ class xcomfortAPI:
         if not await self._command('ClimateFunction/setControlType', [zone_id, _mode]):
             _LOGGER.debug("set_heatingmode %s failed", zone_id)
             return False
-        self.heating_status[zone_id]['heating'] = mode
+        # Store the same string the zone overview reports ('heating'/'off');
+        # the climate entity compares against that, not against a bool.
+        self.heating_status.setdefault(zone_id, {})['heating'] = _mode
         self.stat_scan_now = True
         return True
 
@@ -234,17 +238,20 @@ class xcomfortAPI:
         """Return True if device data is available."""
         return bool(self.devices)
 
-    async def debug(self, suffix=""):
-        """Write the raw SHC payloads to the config dir for troubleshooting.
+    async def debug(self, directory, suffix=""):
+        """Write the raw SHC payloads into ``directory`` for troubleshooting.
 
-        ``suffix`` keeps the files of different zones apart (e.g. '_hz_2') when
-        more than one entry is configured; it is empty for a single entry, so
-        the filenames stay as documented.
+        The caller passes Home Assistant's config directory; a bare filename
+        would land in the process working directory, which in the HA OS and
+        Docker images is not /config. ``suffix`` keeps the files of different
+        zones apart (e.g. '_hz_2') when more than one entry is configured; it
+        is empty for a single entry, so the filenames stay as documented.
         """
         for filename, payload in (
             ("xcomfort_devices", self.devices),
             ("xcomfort_log_stats", self.log_stats),
             ("xcomfort_physical_devices", self.physical_devices),
         ):
-            async with aiofiles.open(filename + suffix, "w") as file:
+            path = os.path.join(directory, filename + suffix)
+            async with aiofiles.open(path, "w") as file:
                 await file.write(json.dumps(payload, indent=4))

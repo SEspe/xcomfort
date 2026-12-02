@@ -123,3 +123,20 @@ def test_battery_status_is_empty_when_missing(make_api):
     api = make_api()
     api.system_states = {}
     assert api.get_battery_status() == {}
+
+
+def test_set_heatingmode_stores_the_overview_string(make_api):
+    # climate compares heating_status[...]['heating'] against 'heating'.
+    api = reply_with(make_api(), {"status": "ok"})
+    api.heating_status = {"zone1": {"heating": "off", "setpoint": 20.0}}
+    assert run(api.set_heatingmode("zone1", True)) is True
+    assert api.heating_status["zone1"]["heating"] == "heating"
+    assert run(api.set_heatingmode("zone1", False)) is True
+    assert api.heating_status["zone1"]["heating"] == "off"
+
+
+def test_set_commands_work_before_the_zone_was_polled(make_api):
+    api = reply_with(make_api(), {"status": "ok"})
+    assert run(api.set_temperature("zone9", 21.0)) is True
+    assert run(api.set_heatingmode("zone9", True)) is True
+    assert api.heating_status["zone9"] == {"setpoint": 21.0, "heating": "heating"}

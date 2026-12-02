@@ -9,7 +9,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 #from xcomfortshc import xcomfortAPI
 from .xcomfortAPI import xcomfortAPI
 
-from .const import DOMAIN
+from .const import DOMAIN, zone_unique_id
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor", "light", "switch", "button", "cover", "climate"]
@@ -17,7 +17,26 @@ PLATFORMS = ["sensor", "binary_sensor", "light", "switch", "button", "cover", "c
 async def async_setup(hass, config):
     return True
 
+def _migrate_unique_id(hass, config_entry):
+    """Move an entry from the old bare-URL unique id to URL + zone.
+
+    Entries made before several zones per SHC were supported used the URL
+    alone, so re-adding the same zone would not be caught as a duplicate.
+    """
+    url = config_entry.data.get("url")
+    new_id = zone_unique_id(url, config_entry.data.get("zone"))
+    if config_entry.unique_id != url or config_entry.unique_id == new_id:
+        return
+    for other in hass.config_entries.async_entries(DOMAIN):
+        if other.unique_id == new_id:
+            _LOGGER.warning("Not migrating %s: %s is already in use", config_entry.title, new_id)
+            return
+    _LOGGER.debug("Migrating unique id %s -> %s", url, new_id)
+    hass.config_entries.async_update_entry(config_entry, unique_id=new_id)
+
+
 async def async_setup_entry(hass, config_entry):
+    _migrate_unique_id(hass, config_entry)
 
     websession = async_get_clientsession(hass)
     coordinator = XCDataUpdateCoordinator(hass, websession, config_entry.data["url"],config_entry.data["zone"],
@@ -41,7 +60,7 @@ async def async_setup_entry(hass, config_entry):
                 # Keep the plain filenames for a single entry; disambiguate by
                 # zone only when more than one entry would clobber them.
                 suffix = f"_{coord.xc.zone}" if multiple else ""
-                await coord.xc.debug(suffix)
+                await coord.xc.debug(hass.config.path(), suffix)
 
         hass.services.async_register(DOMAIN, "save_status_files", async_save_status_files)
     return True

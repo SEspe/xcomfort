@@ -18,7 +18,7 @@ import aiohttp
 import voluptuous as vol
 import logging
 
-from .const import DOMAIN
+from .const import DOMAIN, zone_unique_id
 from .xcomfortAPI import xcomfortAPI
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,9 +78,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # each be their own entry. URL alone would abort the second zone
             # with already_configured.
             await self.async_set_unique_id(
-                f'{data["url"]}_{zone_id}', raise_on_progress=False
+                zone_unique_id(data["url"], zone_id), raise_on_progress=False
             )
             self._abort_if_unique_id_configured()
+            # Entries from before the URL + zone unique id still carry the bare
+            # URL until they are next set up and migrated, so match those on
+            # their data as well.
+            for entry in self._async_current_entries(include_ignore=False):
+                if entry.data.get("url") == data["url"] and entry.data.get("zone") == zone_id:
+                    return self.async_abort(reason="already_configured")
 
             return self.async_create_entry(title=self._entry_title(zone_id), data=data)
 
