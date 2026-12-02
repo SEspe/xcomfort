@@ -47,8 +47,26 @@ class _BinarySensorEntity:
 
 
 class _CoordinatorEntity:
+    """The bits of HA's Entity/CoordinatorEntity the entities rely on.
+
+    Entity.name and Entity.unique_id read the _attr_ values the integration
+    sets, so the stub provides them the same way.
+    """
+
     def __init__(self, coordinator):
         self.coordinator = coordinator
+
+    @property
+    def name(self):
+        return getattr(self, "_attr_name", None)
+
+    @property
+    def unique_id(self):
+        return getattr(self, "_attr_unique_id", None)
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success
 
 
 _ensure("aiohttp", ClientSession=_ClientSession,
