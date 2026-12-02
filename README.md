@@ -11,7 +11,7 @@ speak. The Smart Home Controller (SHC) is the bridge between the two: it is the 
 devices are paired with, and it exposes them on your local network through an HTTP API.
 
 This integration is the Home Assistant end of that bridge. It signs in to the SHC at its address on
-your LAN, reads the devices in the zone you configure and mirrors them as Home Assistant entities,
+your LAN, reads the devices in the zones you select and mirrors them as Home Assistant entities,
 so the lights, blinds, thermostats and sensors you would otherwise operate from the xComfort app
 become ordinary HA entities on your dashboards and in your automations. Commands travel back the
 same path: Home Assistant to the SHC, and the SHC out to the device over radio.
@@ -31,11 +31,25 @@ three-dot menu -> Custom repositories -> `https://github.com/SEspe/xcomfort`, ca
 
 ### Configuration
 
-Please note only devices from one SHC zone will be added to HA. For zone 1 use hz_1, for 2 use hz_2, etc.
+Add the integration once per SHC (Settings -> Devices & services -> Add integration -> XComfort SHC):
 
-To find zone number log into SHC via web console using this address http://ip_address_of_your_integration/system/console/config, go to Configuration Status -> Home Devices and use search function to search for 'hz_'. Number following hz_ is the zone number.
+1. Enter the SHC's URL, username and password. The integration logs in and reads the SHC's zones.
+2. Tick the zones whose devices should appear in Home Assistant. You can pick several; a device or
+   scene that is in more than one zone is added only once. A root zone that contains every device is
+   enough on its own.
+3. Optionally set up heating zones: pick the zone, enter the radiator or room thermostat (RM) device
+   id, and tick *room thermostat* for an RM.
 
- > You can create a root zone that will contain all your devices. Add this one in HA to get all devices!
+To add or remove zones or heating zones later, open the entry and choose **Configure**. You do not
+have to log in again.
+
+To find a radiator or RM device id, log into the SHC web console at
+http://ip_address_of_your_shc/system/console/config, go to Configuration Status -> Home Devices and
+search for the device.
+
+> Upgrading from an older version that had one entry per zone: on the first start the entries of
+> one SHC are merged into a single entry with all their zones. Entity ids, names and history are
+> kept.
 
 ### Supported devices
 
@@ -70,7 +84,7 @@ to convert. Signal quality, device type and serial number come along as attribut
 
 Battery and signal state belong to the physical unit rather than to the datapoints it
 exposes, so a dual push-button gets one battery sensor and not one per channel. Unlike the
-other platforms this is not limited to the configured zone, because the controller reports
+other platforms this is not limited to the selected zones, because the controller reports
 it for the whole installation. It is read on the same slower interval as the message
 statistics rather than on every poll.
 

@@ -46,6 +46,29 @@ class _BinarySensorEntity:
     pass
 
 
+class _CoordinatorEntity:
+    """The bits of HA's Entity/CoordinatorEntity the entities rely on.
+
+    Entity.name and Entity.unique_id read the _attr_ values the integration
+    sets, so the stub provides them the same way.
+    """
+
+    def __init__(self, coordinator):
+        self.coordinator = coordinator
+
+    @property
+    def name(self):
+        return getattr(self, "_attr_name", None)
+
+    @property
+    def unique_id(self):
+        return getattr(self, "_attr_unique_id", None)
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success
+
+
 _ensure("aiohttp", ClientSession=_ClientSession,
         ClientConnectionError=_ClientConnectionError,
         BasicAuth=lambda **kwargs: None)
@@ -60,7 +83,11 @@ _ensure("homeassistant.components.light", ATTR_BRIGHTNESS="brightness",
         ColorMode=types.SimpleNamespace(BRIGHTNESS="brightness", ONOFF="onoff"))
 _ensure("homeassistant.components.binary_sensor",
         BinarySensorEntity=_BinarySensorEntity,
-        BinarySensorDeviceClass=types.SimpleNamespace(MOTION="motion"))
+        BinarySensorDeviceClass=types.SimpleNamespace(MOTION="motion", SMOKE="smoke"))
+_ensure("homeassistant.helpers")
+_ensure("homeassistant.helpers.entity_registry", async_get=lambda hass: None)
+_ensure("homeassistant.helpers.update_coordinator",
+        CoordinatorEntity=_CoordinatorEntity)
 
 COMPONENT = REPO / "custom_components" / "xcomfort"
 
