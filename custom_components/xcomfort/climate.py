@@ -12,14 +12,9 @@ from homeassistant.const import ATTR_TEMPERATURE, PRECISION_HALVES, UnitOfTemper
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .entity import unclaimed
+from .settings import entry_heating
 
 _LOGGER = logging.getLogger(__name__)
-
-# Heating zones are configured as flat heating_zone<N> / heating_zone<N>_radiator
-# keys in the config entry. Only the first (zone 0) is a room thermostat whose
-# current temperature sits on the _u12 datapoint; the rest read _u0.
-_MAX_HEATING_ZONES = 10
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
@@ -32,11 +27,16 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     zones = [z for z in zones if isinstance(z, dict) and z.get('zoneId')] if isinstance(zones, list) else []
 
     entities = []
-    for n in range(_MAX_HEATING_ZONES):
-        zone_id = config_entry.data.get(f"heating_zone{n}", "")
+    radiators = set()
+    for heating in entry_heating(config_entry):
+        zone_id = heating.get("zone", "")
         if not zone_id:
             continue
-        radiator = config_entry.data.get(f"heating_zone{n}_radiator", "")
+        radiator = heating.get("radiator", "")
+        if radiator in radiators:
+            _LOGGER.warning("Radiator %s is configured twice, skipping zone %s", radiator, zone_id)
+            continue
+        radiators.add(radiator)
         zone = next((z for z in zones if z['zoneId'] == zone_id), None)
         if zone is None and zones:
             # The SHC answered, but without this zone: it was removed there.
@@ -45,11 +45,13 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         # Without a zone list (SHC briefly unreachable) the thermostat is still
         # created, named by its id, rather than dropping the whole platform.
         name = zone.get('zoneName', zone_id) if zone else zone_id
-        is_room_thermostat = (n == 0)
+        # A room thermostat (RM) reports its temperature on the _u12
+        # datapoint, a plain radiator on _u0.
+        is_room_thermostat = bool(heating.get("room"))
         entities.append(
             xcThermostat(coordinator, radiator, name, zone_id, is_room_thermostat)
         )
-    async_add_entities(unclaimed(hass, config_entry, "climate", entities))
+    async_add_entities(entities)
 
 
 class xcThermostat(CoordinatorEntity, ClimateEntity):

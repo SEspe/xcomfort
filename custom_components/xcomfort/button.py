@@ -5,7 +5,7 @@ import logging
 from homeassistant.components.button import ButtonEntity
 
 from .const import DOMAIN
-from .entity import XComfortEntity, unclaimed
+from .entity import XComfortEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         xcScene(coordinator, scene['id'], scene['name'])
         for scene in coordinator.xc.scenes
     ]
-    async_add_entities(unclaimed(hass, config_entry, "button", entities))
+    async_add_entities(entities)
 
 
 class xcScene(XComfortEntity, ButtonEntity):

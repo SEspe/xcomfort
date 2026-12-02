@@ -5,7 +5,7 @@ import logging
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, unclaimed
+from .entity import XComfortDeviceEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     for index, device in enumerate(coordinator.data):
         if any(t in device['type'] for t in _LIGHT_TYPES):
             entities.append(xcLight(coordinator, index, device['id'], device['name'], device['type']))
-    async_add_entities(unclaimed(hass, config_entry, "light", entities))
+    async_add_entities(entities)
 
 
 class xcLight(XComfortDeviceEntity, LightEntity):

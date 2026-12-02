@@ -11,23 +11,47 @@
           "scan_interval": "Refresh interval (s)"
         }
       },
-      "zone": {
-        "title": "xComfort SHC zone",
-        "description": "Pick the zone to add. Heating zones are optional; give each one a radiator/RM device id.",
+      "zones": {
+        "title": "Zones",
+        "description": "Select the zones whose devices should be added. A root zone that contains every device is enough on its own.",
         "data": {
-          "zone": "Zone",
-          "heating_zone0": "Heating zone 0 (room thermostat)",
-          "heating_zone0_radiator": "Heating zone 0 RM device id",
-          "heating_zone1": "Heating zone 1",
-          "heating_zone1_radiator": "Heating zone 1 radiator",
-          "heating_zone2": "Heating zone 2",
-          "heating_zone2_radiator": "Heating zone 2 radiator",
-          "heating_zone3": "Heating zone 3",
-          "heating_zone3_radiator": "Heating zone 3 radiator",
-          "heating_zone4": "Heating zone 4",
-          "heating_zone4_radiator": "Heating zone 4 radiator",
-          "heating_zone5": "Heating zone 5",
-          "heating_zone5_radiator": "Heating zone 5 radiator"
+          "zones": "Zones"
+        }
+      },
+      "heating": {
+        "title": "Heating zones",
+        "description": "Optional. Pick a zone for each thermostat and give the radiator or room thermostat (RM) device id. Tick the box for a room thermostat; leave a slot on — to skip it.",
+        "data": {
+          "heating_zone0": "Heating zone 1",
+          "heating_zone0_radiator": "Heating zone 1: radiator / RM device id",
+          "heating_zone0_room": "Heating zone 1: is a room thermostat (RM)",
+          "heating_zone1": "Heating zone 2",
+          "heating_zone1_radiator": "Heating zone 2: radiator / RM device id",
+          "heating_zone1_room": "Heating zone 2: is a room thermostat (RM)",
+          "heating_zone2": "Heating zone 3",
+          "heating_zone2_radiator": "Heating zone 3: radiator / RM device id",
+          "heating_zone2_room": "Heating zone 3: is a room thermostat (RM)",
+          "heating_zone3": "Heating zone 4",
+          "heating_zone3_radiator": "Heating zone 4: radiator / RM device id",
+          "heating_zone3_room": "Heating zone 4: is a room thermostat (RM)",
+          "heating_zone4": "Heating zone 5",
+          "heating_zone4_radiator": "Heating zone 5: radiator / RM device id",
+          "heating_zone4_room": "Heating zone 5: is a room thermostat (RM)",
+          "heating_zone5": "Heating zone 6",
+          "heating_zone5_radiator": "Heating zone 6: radiator / RM device id",
+          "heating_zone5_room": "Heating zone 6: is a room thermostat (RM)",
+          "heating_zone6": "Heating zone 7",
+          "heating_zone6_radiator": "Heating zone 7: radiator / RM device id",
+          "heating_zone6_room": "Heating zone 7: is a room thermostat (RM)",
+          "heating_zone7": "Heating zone 8",
+          "heating_zone7_radiator": "Heating zone 8: radiator / RM device id",
+          "heating_zone7_room": "Heating zone 8: is a room thermostat (RM)",
+          "heating_zone8": "Heating zone 9",
+          "heating_zone8_radiator": "Heating zone 9: radiator / RM device id",
+          "heating_zone8_room": "Heating zone 9: is a room thermostat (RM)",
+          "heating_zone9": "Heating zone 10",
+          "heating_zone9_radiator": "Heating zone 10: radiator / RM device id",
+          "heating_zone9_room": "Heating zone 10: is a room thermostat (RM)"
         }
       },
       "reauth_confirm": {
@@ -40,11 +64,65 @@
     },
     "error": {
       "invalid_auth": "Invalid username or password",
-      "cannot_connect": "Failed to connect to the SHC"
+      "cannot_connect": "Failed to connect to the SHC",
+      "no_zones": "Select at least one zone"
     },
     "abort": {
       "reauth_successful": "Reauthentication was successful",
-      "already_configured": "This zone of the SHC is already configured"
+      "already_configured": "This SHC is already configured. Change its zones under Configure."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zones",
+        "description": "Select the zones whose devices should be added.",
+        "data": {
+          "zones": "Zones",
+          "scan_interval": "Refresh interval (s)"
+        }
+      },
+      "heating": {
+        "title": "Heating zones",
+        "description": "Optional. Pick a zone for each thermostat and give the radiator or room thermostat (RM) device id. Tick the box for a room thermostat; leave a slot on — to skip it.",
+        "data": {
+          "heating_zone0": "Heating zone 1",
+          "heating_zone0_radiator": "Heating zone 1: radiator / RM device id",
+          "heating_zone0_room": "Heating zone 1: is a room thermostat (RM)",
+          "heating_zone1": "Heating zone 2",
+          "heating_zone1_radiator": "Heating zone 2: radiator / RM device id",
+          "heating_zone1_room": "Heating zone 2: is a room thermostat (RM)",
+          "heating_zone2": "Heating zone 3",
+          "heating_zone2_radiator": "Heating zone 3: radiator / RM device id",
+          "heating_zone2_room": "Heating zone 3: is a room thermostat (RM)",
+          "heating_zone3": "Heating zone 4",
+          "heating_zone3_radiator": "Heating zone 4: radiator / RM device id",
+          "heating_zone3_room": "Heating zone 4: is a room thermostat (RM)",
+          "heating_zone4": "Heating zone 5",
+          "heating_zone4_radiator": "Heating zone 5: radiator / RM device id",
+          "heating_zone4_room": "Heating zone 5: is a room thermostat (RM)",
+          "heating_zone5": "Heating zone 6",
+          "heating_zone5_radiator": "Heating zone 6: radiator / RM device id",
+          "heating_zone5_room": "Heating zone 6: is a room thermostat (RM)",
+          "heating_zone6": "Heating zone 7",
+          "heating_zone6_radiator": "Heating zone 7: radiator / RM device id",
+          "heating_zone6_room": "Heating zone 7: is a room thermostat (RM)",
+          "heating_zone7": "Heating zone 8",
+          "heating_zone7_radiator": "Heating zone 8: radiator / RM device id",
+          "heating_zone7_room": "Heating zone 8: is a room thermostat (RM)",
+          "heating_zone8": "Heating zone 9",
+          "heating_zone8_radiator": "Heating zone 9: radiator / RM device id",
+          "heating_zone8_room": "Heating zone 9: is a room thermostat (RM)",
+          "heating_zone9": "Heating zone 10",
+          "heating_zone9_radiator": "Heating zone 10: radiator / RM device id",
+          "heating_zone9_room": "Heating zone 10: is a room thermostat (RM)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid username or password",
+      "cannot_connect": "Failed to connect to the SHC",
+      "no_zones": "Select at least one zone"
     }
   }
 }

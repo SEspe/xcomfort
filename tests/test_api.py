@@ -140,3 +140,36 @@ def test_set_commands_work_before_the_zone_was_polled(make_api):
     assert run(api.set_temperature("zone9", 21.0)) is True
     assert run(api.set_heatingmode("zone9", True)) is True
     assert api.heating_status["zone9"] == {"setpoint": 21.0, "heating": "heating"}
+
+
+# --- Several zones ------------------------------------------------------------
+
+def test_get_statuses_merges_zones_and_remembers_each_items_zone(make_api):
+    api = make_api()
+    api.zones = ["hz_1", "hz_2"]
+    replies = {
+        ("StatusControlFunction/getDevices", "hz_1"): [{"id": "d1"}, {"id": "shared"}],
+        ("StatusControlFunction/getDevices", "hz_2"): [{"id": "shared"}, {"id": "d2"}],
+        ("SceneFunction/getScenes", "hz_1"): [{}],   # SHC placeholder: dropped
+        ("SceneFunction/getScenes", "hz_2"): [{"id": "s2"}],
+    }
+    sent = []
+
+    async def fake_query(method, params=None):
+        sent.append((method, params))
+        if params and (method, params[0]) in replies:
+            return replies[(method, params[0])]
+        return {"status": "ok"}
+
+    api.query = fake_query
+    api.update_counter = 1          # skip the diagnostics scan
+    run(api.get_statuses())
+
+    assert [d["id"] for d in api.devices] == ["d1", "shared", "d2"]
+    assert api.device_zones == {"d1": "hz_1", "shared": "hz_1", "d2": "hz_2"}
+    assert [s["id"] for s in api.scenes] == ["s2"]
+
+    run(api.switch("d2", "on"))
+    run(api.scene("s2"))
+    assert sent[-2] == ("StatusControlFunction/controlDevice", ["hz_2", "d2", "on"])
+    assert sent[-1] == ("SceneFunction/triggerScene", ["hz_2", "s2"])

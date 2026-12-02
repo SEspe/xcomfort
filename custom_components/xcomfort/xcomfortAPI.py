@@ -40,11 +40,17 @@ def _succeeded(result):
 
 
 class xcomfortAPI:
-    def __init__(self, session: aiohttp.ClientSession, url, zone, username, password, stat_interval):
+    def __init__(self, session: aiohttp.ClientSession, url, zones, username, password, stat_interval):
+        """``zones`` is the list of SHC zone ids (hz_x) to read; a single id
+        is accepted too."""
         self.sessionID = ''
         self.session = session
-        self.devices = {}
-        self.scenes = {}
+        self.devices = []
+        self.scenes = []
+        # Device and scene commands have to name the zone the item was read
+        # from, so remember it per id.
+        self.device_zones = {}
+        self.scene_zones = {}
         self.log_stats = {}
         self.physical_devices = {}
         self.system_states = {}
@@ -53,7 +59,7 @@ class xcomfortAPI:
         self.heating_status = {}
         self.username = username
         self.url = url
-        self.zone = zone
+        self.zones = [zones] if isinstance(zones, str) else list(zones)
         self.password = password
         self.update_counter = 0
         self.stat_interval = stat_interval
@@ -137,10 +143,32 @@ class xcomfortAPI:
         self.stat_scan_now = True
         _LOGGER.debug("add_heating_zone zone=%s", zone)
 
+    async def _query_zones(self, method):
+        """Run ``method`` for every zone and merge the items by their id.
+
+        A device or scene can be listed in more than one zone (a root zone
+        holds everything); it is kept once, with the first zone it came from.
+        Placeholder rows (query() returns [{}] when the SHC is unreachable)
+        are dropped. Returns (items, {id: zone}).
+        """
+        items = []
+        item_zones = {}
+        for zone in self.zones:
+            result = await self.query(method, params=[zone, ''])
+            if not isinstance(result, list):
+                continue
+            for item in result:
+                item_id = item.get('id') if isinstance(item, dict) else None
+                if item_id is None or item_id in item_zones:
+                    continue
+                item_zones[item_id] = zone
+                items.append(item)
+        return items, item_zones
+
     async def get_statuses(self):
         _LOGGER.debug("get_statuses() counter=%d, stat_interval=%d", self.update_counter, self.stat_interval)
-        self.devices = await self.query('StatusControlFunction/getDevices', params=[self.zone, ''])
-        self.scenes = await self.query('SceneFunction/getScenes', params=[self.zone, ''])
+        self.devices, self.device_zones = await self._query_zones('StatusControlFunction/getDevices')
+        self.scenes, self.scene_zones = await self._query_zones('SceneFunction/getScenes')
 
         # The diagnostics calls below are heavier and change rarely, so they run
         # only every stat_interval refreshes (or on demand via stat_scan_now).
@@ -204,13 +232,17 @@ class xcomfortAPI:
 
     async def switch(self, dev_id, state):
         return await self._command(
-            'StatusControlFunction/controlDevice', [self.zone, dev_id, state]
+            'StatusControlFunction/controlDevice', [self._zone_of(self.device_zones, dev_id), dev_id, state]
         )
 
     async def scene(self, scene_id):
         return await self._command(
-            'SceneFunction/triggerScene', [self.zone, scene_id]
+            'SceneFunction/triggerScene', [self._zone_of(self.scene_zones, scene_id), scene_id]
         )
+
+    def _zone_of(self, item_zones, item_id):
+        """The zone an item was read from; the first zone if it is unknown."""
+        return item_zones.get(item_id, self.zones[0] if self.zones else '')
 
     async def set_temperature(self, zone_id, temp):
         _LOGGER.debug("set_temperature %s %s", zone_id, temp)

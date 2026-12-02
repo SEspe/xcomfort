@@ -10,7 +10,7 @@ import logging
 from homeassistant.components.switch import SwitchEntity
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, unclaimed
+from .entity import XComfortDeviceEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         for index, device in enumerate(coordinator.data)
         if any(t in device['type'] for t in _SWITCH_TYPES)
     ]
-    async_add_entities(unclaimed(hass, config_entry, "switch", entities))
+    async_add_entities(entities)
 
 
 class xcSwitch(XComfortDeviceEntity, SwitchEntity):

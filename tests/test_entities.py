@@ -21,7 +21,7 @@ class FakeXC:
 def make_coordinator(value, xc=None):
     return types.SimpleNamespace(
         xc=xc or FakeXC(),
-        data=[{"id": "dev1", "value": value}],
+        data=[{"id": "xCo1", "value": value}],
         last_update_success=True,
     )
 
@@ -98,7 +98,7 @@ def test_binary_sensor_maps_shc_values(value, expected):
 
 
 def test_binary_sensor_unknown_when_id_missing():
-    sensor = binary_sensor.xcBinarySensor(make_coordinator("ON"), 5, "xCo1", "Door", None)
+    sensor = binary_sensor.xcBinarySensor(make_coordinator("ON"), 5, "xCo9", "Door", None)
     assert sensor.is_on is None
 
 
@@ -126,6 +126,17 @@ def test_smoke_sensor_maps_shc_values(value, expected):
 
 def test_light_without_data_row_is_unknown():
     coordinator = make_coordinator("50")
-    entity = light.xcLight(coordinator, 5, "xCo1", "Dimmer", "DimActuator")
+    entity = light.xcLight(coordinator, 5, "xCo9", "Dimmer", "DimActuator")
     assert entity.is_on is None
     assert entity.brightness is None
+
+
+def test_device_row_is_found_by_id_when_the_list_shifts():
+    # A zone that failed to load shortens the list; the entity must not pick
+    # up its neighbour's value.
+    coordinator = types.SimpleNamespace(
+        xc=FakeXC(), last_update_success=True,
+        data=[{"id": "xCo2", "value": "OFF"}, {"id": "xCo1", "value": "ON"}],
+    )
+    sensor = binary_sensor.xcBinarySensor(coordinator, 0, "xCo1", "Door", None)
+    assert sensor.is_on is True
