@@ -1,4 +1,7 @@
-###Version 1.3.5
+"""Sensor platform: temperatures, meters, wheels and battery diagnostics."""
+
+import logging
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -11,11 +14,12 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.helpers.entity import EntityCategory
-import logging
 
+from .const import DOMAIN
+from .entity import XComfortDeviceEntity, XComfortEntity, unclaimed
 
 _LOGGER = logging.getLogger(__name__)
-from .const import DOMAIN
+
 
 def clean(value):
     """Normalise a value the SHC reports.
@@ -26,6 +30,7 @@ def clean(value):
     if value is None:
         return None
     return " ".join(str(value).split()) or None
+
 
 # Device types the SHC reports that map straight onto a numeric sensor, as
 # type substring -> (device class, state class, unit, icon, display precision).
@@ -43,167 +48,86 @@ SENSOR_TYPES = {
     "WheelSensor": (None, SensorStateClass.MEASUREMENT, UnitOfTemperature.CELSIUS, "mdi:knob", 1),
 }
 
+
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    coordinator = hass.data[DOMAIN]
-    i = 0
-    for device in coordinator.data:
-        if device['type'].find("Temp") >= 0:
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    entities = []
+    for index, device in enumerate(coordinator.data):
+        name = clean(device['name']) or device['id']
+        if "Temp" in device['type']:
             # The channel suffix is kept. A room thermostat exposes both a
             # TemperatureSensor "(temperature)" and a WheelSensor "(adjustment)"
             # under one device name, so stripping it off the reading left the two
             # entities telling apart only by the wheel having a suffix. The SHC
             # emits both suffixes in English whatever its display language.
-            async_add_entities([xcTemperature(coordinator, i, device['id'],
-                                              clean(device['name']) or device['id'])])
-        else:
-            for type_name, config in SENSOR_TYPES.items():
-                if device['type'].find(type_name) >= 0:
-                    async_add_entities([xcSensor(coordinator, i, device['id'],
-                                                 clean(device['name']) or device['id'],
-                                                 *config)])
-                    break
-        i += 1
+            entities.append(xcTemperature(coordinator, index, device['id'], name))
+            continue
+        for type_name, config in SENSOR_TYPES.items():
+            if type_name in device['type']:
+                entities.append(xcSensor(coordinator, index, device['id'], name, *config))
+                break
+
     # Battery and signal state belong to the physical unit, not to the
     # datapoints it exposes, so these come from the diagnostics call rather
     # than from the zone's device list.
     for uid, device in coordinator.xc.get_battery_devices().items():
-        async_add_entities([xcBattery(coordinator, uid, device['name'])])
+        entities.append(xcBattery(coordinator, uid, device['name']))
     if coordinator.xc.get_battery_status():
-        async_add_entities([xcBatteryStatus(coordinator)])
+        entities.append(xcBatteryStatus(coordinator))
 
-class xcTemperature(SensorEntity):
+    async_add_entities(unclaimed(hass, config_entry, "sensor", entities))
+
+
+class xcTemperature(XComfortDeviceEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
 
-    def __init__(self, coordinator, id, unique_name, name ):
-        self.id = id
-        self._name = name
-        self._unique_id = unique_name
-        self.coordinator = coordinator
-        self.last_message_time = ''
-        self.messages_per_day = ''
-        self.temp_set = ''
-        self.temp_pos = ''
-        _LOGGER.debug("xcTemperature.init() %s",name)
-
-    @property
-    def name(self):
-        return self._name
-
-    @property
-    def should_poll(self):
-        return False
-
-    @property
-    def available(self):
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def unique_id(self):
-        return self._unique_id
-
     @property
     def native_value(self):
         try:
-            return float(self.coordinator.data[self.id]['value'])
-        except (IndexError, KeyError, TypeError, ValueError):
+            return float(self._value)
+        except (TypeError, ValueError):
             return None
 
     @property
     def extra_state_attributes(self):
-        stats_id = str(self._unique_id).replace('xCo','hdm:xComfort Adapter')
-        try:
-            self.last_message_time = self.coordinator.xc.log_stats[stats_id]['lastMsgTimeStamp']
-        except:
-            self.messages_per_day = '0'
-        else:
-            self.messages_per_day = self.coordinator.xc.log_stats[stats_id]['msgsPerDay']
-            stats_id = stats_id.replace('_u0','_vp')
-            try:
-                self.temp_pos = self.coordinator.xc.log_stats[stats_id]['eventLog']
-                stats_id = stats_id.replace('_vp','_ta')
-                self.temp_set = self.coordinator.xc.log_stats[stats_id]['eventLog']
-            except:
-                self.temp_set = ''
-                self.temp_pos = ''
-
-        if self.temp_set == '':
-            return {"Messeges per day": self.messages_per_day, "Last message": self.last_message_time}
-        else:
-            return {"Messeges per day": self.messages_per_day, "Last message": self.last_message_time, "Set Temperature": self.temp_set, "Position:": self.temp_pos}
-
-    async def async_added_to_hass(self):
-        """Connect to dispatcher listening for entity data notifications."""
-        self.async_on_remove(
-            self.coordinator.async_add_listener(self.async_write_ha_state)
-        )
-
-    #async def async_update(self):
-    #    await self.coordinator.async_request_refresh()
+        attrs = super().extra_state_attributes
+        log = self.xc.log_stats
+        base_id = self._stats_key.replace("xCo", "hdm:xComfort Adapter")
+        # The thermostat set-point and wheel position live on sibling datapoints
+        # of the same adapter (_vp and _ta instead of _u0).
+        temp_pos = log.get(base_id.replace("_u0", "_vp"), {}).get("eventLog")
+        temp_set = log.get(base_id.replace("_u0", "_ta"), {}).get("eventLog")
+        if temp_set is not None:
+            attrs["Set Temperature"] = temp_set
+            attrs["Position:"] = temp_pos
+        return attrs
 
 
-class xcSensor(SensorEntity):
+class xcSensor(XComfortDeviceEntity, SensorEntity):
     """A read-only numeric device the SHC exposes as a plain value."""
 
-    def __init__(self, coordinator, id, unique_name, name, device_class, state_class,
+    def __init__(self, coordinator, index, device_id, name, device_class, state_class,
                  unit, icon, precision):
-        self.id = id
-        self._name = name
-        self._unique_id = unique_name
+        super().__init__(coordinator, index, device_id, name)
         self._attr_device_class = device_class
         self._attr_state_class = state_class
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
         self._attr_suggested_display_precision = precision
-        self.coordinator = coordinator
-        self.last_message_time = ''
-        self.messages_per_day = ''
-        _LOGGER.debug("xcSensor.init() %s", self._name)
-
-    @property
-    def name(self):
-        return self._name
-
-    @property
-    def unique_id(self):
-        return self._unique_id
-
-    @property
-    def should_poll(self):
-        return False
-
-    @property
-    def available(self):
-        return self.coordinator.last_update_success
+        _LOGGER.debug("xcSensor.init() %s", name)
 
     @property
     def native_value(self):
         try:
-            return float(self.coordinator.data[self.id]['value'])
-        except (IndexError, KeyError, TypeError, ValueError):
+            return float(self._value)
+        except (TypeError, ValueError):
             return None
 
-    @property
-    def extra_state_attributes(self):
-        stats_id = str(self._unique_id).replace('xCo','hdm:xComfort Adapter')
-        try:
-            self.last_message_time = self.coordinator.xc.log_stats[stats_id]['lastMsgTimeStamp']
-        except:
-            self.last_message_time = ''
-            self.messages_per_day = ''
-        else:
-            self.messages_per_day = self.coordinator.xc.log_stats[stats_id]['msgsPerDay']
-        return {"Messeges per day": self.messages_per_day, "Last message": self.last_message_time}
 
-    async def async_added_to_hass(self):
-        """Connect to dispatcher listening for entity data notifications."""
-        self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))
-
-
-class xcBattery(SensorEntity):
+class xcBattery(XComfortEntity, SensorEntity):
     """Battery state of one battery powered device, as reported by the SHC.
 
     The controller only reports a coarse level as text, the same one its web
@@ -214,42 +138,23 @@ class xcBattery(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator, device_uid, name ):
+    def __init__(self, coordinator, device_uid, name):
+        super().__init__(coordinator, (clean(name) or device_uid) + " battery",
+                         device_uid + "_battery")
         self._device_uid = device_uid
-        self._name = (clean(name) or device_uid) + " battery"
-        self._unique_id = device_uid + "_battery"
-        self.coordinator = coordinator
-        _LOGGER.debug("xcBattery.init() %s", self._name)
+        _LOGGER.debug("xcBattery.init() %s", self.name)
 
     @property
-    def name(self):
-        return self._name
-
-    @property
-    def unique_id(self):
-        return self._unique_id
-
-    @property
-    def should_poll(self):
-        return False
-
-    @property
-    def available(self):
-        return self.coordinator.last_update_success
+    def device(self):
+        return self.xc.physical_devices.get(self._device_uid, {})
 
     @property
     def icon(self):
-        if self.native_value is None:
-            return "mdi:battery-unknown"
-        return "mdi:battery"
+        return "mdi:battery-unknown" if self.native_value is None else "mdi:battery"
 
     @property
     def native_value(self):
         return clean(self.device.get('powered'))
-
-    @property
-    def device(self):
-        return self.coordinator.xc.physical_devices.get(self._device_uid, {})
 
     @property
     def extra_state_attributes(self):
@@ -260,37 +165,19 @@ class xcBattery(SensorEntity):
                 "Device type": clean(device.get('type')),
                 "Serial number": clean(device.get('serialNr'))}
 
-    async def async_added_to_hass(self):
-        """Connect to dispatcher listening for entity data notifications."""
-        self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))
 
-
-class xcBatteryStatus(SensorEntity):
+class xcBatteryStatus(XComfortEntity, SensorEntity):
     """The controller's battery summary for the whole installation."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator ):
-        self._name = "xComfort batteries"
-        self._unique_id = "xcomfort_batteries"
-        self.coordinator = coordinator
-        _LOGGER.debug("xcBatteryStatus.init() %s", self._name)
+    def __init__(self, coordinator):
+        super().__init__(coordinator, "xComfort batteries", "xcomfort_batteries")
+        _LOGGER.debug("xcBatteryStatus.init() %s", self.name)
 
     @property
-    def name(self):
-        return self._name
-
-    @property
-    def unique_id(self):
-        return self._unique_id
-
-    @property
-    def should_poll(self):
-        return False
-
-    @property
-    def available(self):
-        return self.coordinator.last_update_success
+    def status(self):
+        return self.xc.get_battery_status()
 
     @property
     def icon(self):
@@ -303,13 +190,5 @@ class xcBatteryStatus(SensorEntity):
         return clean(self.status.get('statusValue'))
 
     @property
-    def status(self):
-        return self.coordinator.xc.get_battery_status()
-
-    @property
     def extra_state_attributes(self):
         return {"Status color": clean(self.status.get('statusColor'))}
-
-    async def async_added_to_hass(self):
-        """Connect to dispatcher listening for entity data notifications."""
-        self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))

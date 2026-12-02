@@ -2,27 +2,32 @@
   "config": {
     "step": {
       "user": {
-        "description": "Set up X-Comfort SHC",
+        "title": "xComfort SHC",
+        "description": "Connect to the xComfort Smart Home Controller.",
         "data": {
           "url": "URL of SHC device",
           "username": "Login username",
           "password": "Login password",
+          "scan_interval": "Refresh interval (s)"
+        }
+      },
+      "zone": {
+        "title": "xComfort SHC zone",
+        "description": "Pick the zone to add. Heating zones are optional; give each one a radiator/RM device id.",
+        "data": {
           "zone": "Zone",
-          "scan_interval": "Refrash interval (s)",
-          "heating_zone0": "Heating Zone 0",
-          "heating_zone0_radiator": "Haating Zone 0 RM",
-          "heating_zone1": "Heating Zone 1",
-          "heating_zone1_radiator": "Haating Zone 1 radiator",
-          "heating_zone2": "Heating Zone 2",
-          "heating_zone2_radiator": "Haating Zone 2 radiator",
-          "heating_zone3": "Heating Zone 3",
-          "heating_zone3_radiator": "Haating Zone 3 radiator",
-          "heating_zone4": "Heating Zone 4",
-          "heating_zone4_radiator": "Haating Zone 4 radiator",
-          "heating_zone5": "Heating Zone 5",
-          "heating_zone5_radiator": "Haating Zone 5 radiator",
-          "heating_zone6": "Heating Zone 6",
-          "heating_zone_radiator": "Haating Zone 6 radiator"
+          "heating_zone0": "Heating zone 0 (room thermostat)",
+          "heating_zone0_radiator": "Heating zone 0 RM device id",
+          "heating_zone1": "Heating zone 1",
+          "heating_zone1_radiator": "Heating zone 1 radiator",
+          "heating_zone2": "Heating zone 2",
+          "heating_zone2_radiator": "Heating zone 2 radiator",
+          "heating_zone3": "Heating zone 3",
+          "heating_zone3_radiator": "Heating zone 3 radiator",
+          "heating_zone4": "Heating zone 4",
+          "heating_zone4_radiator": "Heating zone 4 radiator",
+          "heating_zone5": "Heating zone 5",
+          "heating_zone5_radiator": "Heating zone 5 radiator"
         }
       },
       "reauth_confirm": {
@@ -38,7 +43,8 @@
       "cannot_connect": "Failed to connect to the SHC"
     },
     "abort": {
-      "reauth_successful": "Reauthentication was successful"
+      "reauth_successful": "Reauthentication was successful",
+      "already_configured": "This zone of the SHC is already configured"
     }
   }
 }

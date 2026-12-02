@@ -1,6 +1,14 @@
-###Version 1.3.6
+"""HTTP/JSON-RPC client for the Eaton xComfort Smart Home Controller (SHC).
+
+The SHC authenticates an HTTP Basic login and hands back a session cookie,
+after which every call is a JSON-RPC POST to ``/remote/json-rpc`` carrying that
+cookie. The wire protocol (method names, params, the cookie handling) is
+dictated by the controller and is reproduced here unchanged.
+"""
+
 import logging
 import json
+import os
 import aiohttp
 import aiofiles
 
@@ -19,6 +27,8 @@ POWERED_MAINS_ID = '6'
 # every battery powered device, e.g. 'Sensor(s) battery OK' / statusColor green.
 BATTERY_STATUS_ID = 'batteries'
 
+_JSON_RPC_PATH = '/remote/json-rpc'
+
 
 def _succeeded(result):
     """True if a controlDevice/triggerScene/set* reply reports status 'ok'.
@@ -30,7 +40,7 @@ def _succeeded(result):
 
 
 class xcomfortAPI:
-    def __init__(self, session: aiohttp.ClientSession ,url, zone, username, password, stat_interval):
+    def __init__(self, session: aiohttp.ClientSession, url, zone, username, password, stat_interval):
         self.sessionID = ''
         self.session = session
         self.devices = {}
@@ -50,116 +60,118 @@ class xcomfortAPI:
         self.stat_scan_now = False
         self.is_connected = False
 
-
     async def connect(self):
         _LOGGER.debug("connect()")
-        if not self.is_connected:
-            auth =aiohttp.BasicAuth(login=self.username, password=self.password)
+        if self.is_connected:
+            return
 
-            async with self.session.get(self.url, auth=auth) as response:
-                _LOGGER.debug("connect() response.status=%d",response.status)
-                if response.status != 200:
-                    if response.status == 401:
-                        raise ConfigEntryAuthFailed(
-                            'Invalid username/password for the xComfort SHC'
-                        )
-                    else:
-                        raise ConfigEntryNotReady(
-                            'xComfort SHC responded with status code '
-                            + str(response.status)
-                        )
-                else:
-                    _LOGGER.debug('connect() headers=%s',response.headers)
-                    sID = response.headers.get("Set-Cookie")
-                    if not sID:
-                        raise ConfigEntryNotReady(
-                            'xComfort SHC accepted the login but sent no session cookie'
-                        )
-                    x = sID.find("End")
-                    self.sessionID = sID[0:x+3]
-                    self.is_connected = True
-                    _LOGGER.debug('xcomfortAPI.connect() New sessionID = %s', self.sessionID)
+        auth = aiohttp.BasicAuth(login=self.username, password=self.password)
 
-    async def query(self, method, params=['', '']):
-        #_LOGGER.debug("query(%s)",method)
-        rpc_headers = {
-            'Cookie':self.sessionID,
+        async with self.session.get(self.url, auth=auth) as response:
+            _LOGGER.debug("connect() response.status=%d", response.status)
+            if response.status == 401:
+                raise ConfigEntryAuthFailed('Invalid username/password for the xComfort SHC')
+            if response.status != 200:
+                raise ConfigEntryNotReady(
+                    'xComfort SHC responded with status code ' + str(response.status)
+                )
+
+            sID = response.headers.get("Set-Cookie")
+            if not sID:
+                raise ConfigEntryNotReady(
+                    'xComfort SHC accepted the login but sent no session cookie'
+                )
+            # The cookie the SHC sets is the JSESSIONID up to and including the
+            # literal 'End' marker; the rest (Path, HttpOnly) is dropped.
+            end = sID.find("End")
+            self.sessionID = sID[0:end + 3]
+            self.is_connected = True
+            _LOGGER.debug('connect() new sessionID = %s', self.sessionID)
+
+    def _rpc_headers(self):
+        return {
+            'Cookie': self.sessionID,
             'Accept-Encoding': 'gzip, deflate',
             'Content-Type': 'application/json',
             'Accept': 'application/json, text/javascript, */*; q=0.01',
         }
-        json_url = self.url + '/remote/json-rpc'
-        rpc_data = {
-            "jsonrpc": "2.0",
-            'method': method,
-            'params': params,
-            'id': 1
-        }
+
+    async def _post_rpc(self, rpc_data):
+        json_url = self.url + _JSON_RPC_PATH
+        async with self.session.post(
+            json_url, data=json.dumps(rpc_data), headers=self._rpc_headers()
+        ) as resp:
+            return await resp.json()
+
+    async def query(self, method, params=['', '']):
+        rpc_data = {"jsonrpc": "2.0", 'method': method, 'params': params, 'id': 1}
 
         try:
-            async with self.session.post(json_url, data=json.dumps(rpc_data), headers=rpc_headers) as resp:
-                response = await resp.json()
+            response = await self._post_rpc(rpc_data)
         except aiohttp.ClientConnectionError:
             _LOGGER.error('query() client connection error')
             return [{}]
 
+        # An 'error' in the reply usually means the session expired. Reconnect
+        # once and retry the same call before giving up.
         if 'error' in response:
-            _LOGGER.error("query() error, calling connect()")
+            _LOGGER.error("query() error, reconnecting")
             self.is_connected = False
             await self.connect()
-            rpc_headers = {
-                    'Cookie': self.sessionID,
-                    'Accept-Encoding': 'gzip, deflate',
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json, text/javascript, */*; q=0.01',
-                }
             try:
-                async with self.session.post(json_url, data=json.dumps(rpc_data), headers=rpc_headers) as resp:
-                    response = await resp.json()
+                response = await self._post_rpc(rpc_data)
             except aiohttp.ClientConnectionError:
                 _LOGGER.error('query() client connection error after connect()')
+                return [{}]
 
         if 'result' not in response:
             response['result'] = [{}]
         return response['result']
 
+    async def _command(self, method, params):
+        """Run a control RPC and report whether the SHC accepted it."""
+        return _succeeded(await self.query(method, params))
+
     def add_heating_zone(self, zone):
         self.heating_zones.append(zone)
         self.stat_scan_now = True
-        _LOGGER.debug("add_heating_zone zone=%s",zone)
+        _LOGGER.debug("add_heating_zone zone=%s", zone)
 
     async def get_statuses(self):
-        _LOGGER.debug("get_statuses() counter=%d, stat_interval=%d",self.update_counter,self.stat_interval)
+        _LOGGER.debug("get_statuses() counter=%d, stat_interval=%d", self.update_counter, self.stat_interval)
         self.devices = await self.query('StatusControlFunction/getDevices', params=[self.zone, ''])
         self.scenes = await self.query('SceneFunction/getScenes', params=[self.zone, ''])
-        #_LOGGER.debug("get_statuses() self.devices=%s", self.devices)
-        #_LOGGER.debug("get_statuses() self.scenes=%s", self.scenes)
+
+        # The diagnostics calls below are heavier and change rarely, so they run
+        # only every stat_interval refreshes (or on demand via stat_scan_now).
         if (self.update_counter <= 0) or self.stat_scan_now:
-            _LOGGER.debug("get_statuses() update_counter <= 0")
+            _LOGGER.debug("get_statuses() refreshing diagnostics")
             self.update_counter = self.stat_interval
             self.stat_scan_now = False
+
             self.log_stats = await self.query('Diagnostics/getPhysicalDevicesWithLogStats')
+
             self.physical_devices = {}
             for device in await self.query('Diagnostics/getPhysicalDevices'):
                 try:
                     self.physical_devices[device['deviceUid']] = device
                 except (TypeError, KeyError):
                     _LOGGER.debug("get_statuses() physical device without deviceUid=%s", device)
+
             self.system_states = {}
             for state in await self.query('Diagnostics/getAllSystemStates'):
                 try:
                     self.system_states[state['statusId']] = state
                 except (TypeError, KeyError):
                     _LOGGER.debug("get_statuses() system state without statusId=%s", state)
+
             for zone in self.heating_zones:
-                #_LOGGER.debug("get_statuses() zone=%s", zone)
-                results = await self.query('ClimateFunction/getZoneOverview',[zone])
+                results = await self.query('ClimateFunction/getZoneOverview', [zone])
                 _target_temp = float(results[0]['overview'][0]['setpoint'])
                 _heating = results[0]['overview'][0]['typeId']
-                x = { zone:{'heating':_heating,"setpoint":_target_temp}}
-                #_LOGGER.debug("get_statuses() x=%s", x)
-                self.heating_status.update(x)
-        self.update_counter -=1
+                self.heating_status[zone] = {'heating': _heating, "setpoint": _target_temp}
+
+        self.update_counter -= 1
         return True
 
     def get_battery_devices(self):
@@ -191,78 +203,55 @@ class xcomfortAPI:
         return True
 
     async def switch(self, dev_id, state):
-        result = await self.query('StatusControlFunction/controlDevice', params=[self.zone, dev_id, state])
-        if not _succeeded(result):
-            return False
-        else:
-            return True
+        return await self._command(
+            'StatusControlFunction/controlDevice', [self.zone, dev_id, state]
+        )
 
     async def scene(self, scene_id):
-        result = await self.query('SceneFunction/triggerScene', params=[self.zone, scene_id])
-        if not _succeeded(result):
-            return False
-        else:
-            return True
+        return await self._command(
+            'SceneFunction/triggerScene', [self.zone, scene_id]
+        )
 
-    async def set_temperture(self, zone_id, temp):
-        _LOGGER.debug("set_temperture %s %s ",zone_id,str(temp))
-        result = await self.query('ClimateFunction/setSetpoint', [zone_id, str(temp)])
-        if not _succeeded(result):
-            _LOGGER.debug("set_temperture %s UNsuccess",zone_id)
+    async def set_temperature(self, zone_id, temp):
+        _LOGGER.debug("set_temperature %s %s", zone_id, temp)
+        if not await self._command('ClimateFunction/setSetpoint', [zone_id, str(temp)]):
+            _LOGGER.debug("set_temperature %s failed", zone_id)
             return False
-        else:
-            _LOGGER.debug("set_temperture %s success",zone_id)
-            self.heating_status[zone_id]['setpoint']=temp
-            self.stat_scan_now = True
-            return True
+        # The zone may not have been polled yet (filled by the diagnostics scan).
+        self.heating_status.setdefault(zone_id, {})['setpoint'] = temp
+        self.stat_scan_now = True
+        return True
 
     async def set_heatingmode(self, zone_id, mode):
-        if mode:
-            _mode = 'heating'
-        else:
-            _mode = 'off'
-        result = await self.query('ClimateFunction/setControlType', [zone_id, _mode])
-        if not _succeeded(result):
-            _LOGGER.debug("set_heatingmode %s UNsuccess",zone_id)
+        _mode = 'heating' if mode else 'off'
+        if not await self._command('ClimateFunction/setControlType', [zone_id, _mode]):
+            _LOGGER.debug("set_heatingmode %s failed", zone_id)
             return False
-        else:
-            _LOGGER.debug("set_heatingmode %s success",zone_id)
-            self.heating_status[zone_id]['heating']=mode
-            self.stat_scan_now = True
-            return True
-
-    async def update(self):
-        rpc_headers = {
-            'Cookie':  self.sessionID,
-            'Accept-Encoding': 'gzip, deflate',
-        'Content-Type': 'application/json',
-            'Accept': 'application/json, text/javascript, */*; q=0.01',
-        }
-        rpc_data = {
-            "jsonrpc": "2.0",
-            'method': 'StatusControlFunction/getDevices',
-            'params': ['hz_9', ''],
-            'id': 2}
-        json_url = self.url + '/remote/json-rpc'
-
-        try:
-            resp = await self.session.post(json_url, data=json.dumps(rpc_data), headers=rpc_headers)
-            resp_j = await resp.json()
-            self.data = resp_j['result']
-        except aiohttp.ClientConnectionError:
-            _LOGGER.error('client connection error')
-            self.data = None
+        # Store the same string the zone overview reports ('heating'/'off');
+        # the climate entity compares against that, not against a bool.
+        self.heating_status.setdefault(zone_id, {})['heating'] = _mode
+        self.stat_scan_now = True
         return True
 
     @property
     def available(self):
-        """Return True if data is available."""
+        """Return True if device data is available."""
         return bool(self.devices)
 
-    async def debug(self):
-        async with aiofiles.open("xcomfort_devices", "w") as file:
-            await file.write(json.dumps(self.devices, indent=4))
-        async with aiofiles.open("xcomfort_log_stats", "w") as file:
-            await file.write(json.dumps(self.log_stats, indent=4))
-        async with aiofiles.open("xcomfort_physical_devices", "w") as file:
-            await file.write(json.dumps(self.physical_devices, indent=4))   
+    async def debug(self, directory, suffix=""):
+        """Write the raw SHC payloads into ``directory`` for troubleshooting.
+
+        The caller passes Home Assistant's config directory; a bare filename
+        would land in the process working directory, which in the HA OS and
+        Docker images is not /config. ``suffix`` keeps the files of different
+        zones apart (e.g. '_hz_2') when more than one entry is configured; it
+        is empty for a single entry, so the filenames stay as documented.
+        """
+        for filename, payload in (
+            ("xcomfort_devices", self.devices),
+            ("xcomfort_log_stats", self.log_stats),
+            ("xcomfort_physical_devices", self.physical_devices),
+        ):
+            path = os.path.join(directory, filename + suffix)
+            async with aiofiles.open(path, "w") as file:
+                await file.write(json.dumps(payload, indent=4))

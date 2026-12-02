@@ -57,14 +57,14 @@ def test_set_heatingmode_does_not_raise_when_shc_unreachable(make_api):
 def test_set_temperature_does_not_raise_when_shc_unreachable(make_api):
     api = reply_with(make_api(), [{}])
     api.heating_status = {"zone1": {"heating": True, "setpoint": 20.0}}
-    assert run(api.set_temperture("zone1", 21.5)) is False
+    assert run(api.set_temperature("zone1", 21.5)) is False
     assert api.heating_status["zone1"]["setpoint"] == 20.0
 
 
 def test_set_temperature_updates_setpoint_on_success(make_api):
     api = reply_with(make_api(), {"status": "ok"})
     api.heating_status = {"zone1": {"heating": True, "setpoint": 20.0}}
-    assert run(api.set_temperture("zone1", 21.5)) is True
+    assert run(api.set_temperature("zone1", 21.5)) is True
     assert api.heating_status["zone1"]["setpoint"] == 21.5
 
 
@@ -123,3 +123,20 @@ def test_battery_status_is_empty_when_missing(make_api):
     api = make_api()
     api.system_states = {}
     assert api.get_battery_status() == {}
+
+
+def test_set_heatingmode_stores_the_overview_string(make_api):
+    # climate compares heating_status[...]['heating'] against 'heating'.
+    api = reply_with(make_api(), {"status": "ok"})
+    api.heating_status = {"zone1": {"heating": "off", "setpoint": 20.0}}
+    assert run(api.set_heatingmode("zone1", True)) is True
+    assert api.heating_status["zone1"]["heating"] == "heating"
+    assert run(api.set_heatingmode("zone1", False)) is True
+    assert api.heating_status["zone1"]["heating"] == "off"
+
+
+def test_set_commands_work_before_the_zone_was_polled(make_api):
+    api = reply_with(make_api(), {"status": "ok"})
+    assert run(api.set_temperature("zone9", 21.0)) is True
+    assert run(api.set_heatingmode("zone9", True)) is True
+    assert api.heating_status["zone9"] == {"setpoint": 21.0, "heating": "heating"}

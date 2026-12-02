@@ -1,127 +1,99 @@
-###Version 1.3.5
+"""Climate platform: radiator thermostats, one per configured heating zone."""
+
 import logging
 
 from homeassistant.core import callback
-from homeassistant.components.climate import ClimateEntity, HVACMode, ClimateEntityFeature
+from homeassistant.components.climate import (
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACMode,
+)
+from homeassistant.const import ATTR_TEMPERATURE, PRECISION_HALVES, UnitOfTemperature
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from homeassistant.const import UnitOfTemperature
-
-from homeassistant.const import (
-    ATTR_TEMPERATURE,
-    PRECISION_HALVES,
-)
-
-
 from .const import DOMAIN
+from .entity import unclaimed
+
 _LOGGER = logging.getLogger(__name__)
 
+# Heating zones are configured as flat heating_zone<N> / heating_zone<N>_radiator
+# keys in the config entry. Only the first (zone 0) is a room thermostat whose
+# current temperature sits on the _u12 datapoint; the rest read _u0.
+_MAX_HEATING_ZONES = 10
+
+
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    coordinator = hass.data[DOMAIN]
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
     await coordinator.xc.get_zones()
-    try:
-        if config_entry.data["heating_zone0"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone0"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone0_radiator"],
-                zone_name, config_entry.data["heating_zone0"], True)])
-    except:
-        pass
 
-    try:
-        if config_entry.data["heating_zone1"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone1"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone1_radiator"],
-                zone_name, config_entry.data["heating_zone1"], False)])
-    except:
-        pass
-    try:
-        if config_entry.data["heating_zone2"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone2"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone2_radiator"],
-                zone_name, config_entry.data["heating_zone2"], False)])
+    # query() degrades to [{}] when the SHC cannot be reached, and zones_list
+    # starts out as an empty dict, so keep only real zone records.
+    zones = coordinator.xc.zones_list
+    zones = [z for z in zones if isinstance(z, dict) and z.get('zoneId')] if isinstance(zones, list) else []
 
-    except:
-        pass
+    entities = []
+    for n in range(_MAX_HEATING_ZONES):
+        zone_id = config_entry.data.get(f"heating_zone{n}", "")
+        if not zone_id:
+            continue
+        radiator = config_entry.data.get(f"heating_zone{n}_radiator", "")
+        zone = next((z for z in zones if z['zoneId'] == zone_id), None)
+        if zone is None and zones:
+            # The SHC answered, but without this zone: it was removed there.
+            _LOGGER.warning("Heating zone %s not found on the SHC", zone_id)
+            continue
+        # Without a zone list (SHC briefly unreachable) the thermostat is still
+        # created, named by its id, rather than dropping the whole platform.
+        name = zone.get('zoneName', zone_id) if zone else zone_id
+        is_room_thermostat = (n == 0)
+        entities.append(
+            xcThermostat(coordinator, radiator, name, zone_id, is_room_thermostat)
+        )
+    async_add_entities(unclaimed(hass, config_entry, "climate", entities))
 
-    try:
-        if config_entry.data["heating_zone3"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone3"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone3_radiator"],
-                zone_name, config_entry.data["heating_zone3"], False)])
-    except:
-        pass
-
-    try:
-        if config_entry.data["heating_zone4"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone4"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone4_radiator"],
-                zone_name, config_entry.data["heating_zone4"], False)])
-    except:
-        pass
-
-    try:
-        if config_entry.data["heating_zone5"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone5"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone5_radiator"],
-                zone_name, config_entry.data["heating_zone5"], False)])
-    except:
-        pass
-
-    try:
-        if config_entry.data["heating_zone6"]!='':
-            zone_name = next(x for x in coordinator.xc.zones_list if x['zoneId']==config_entry.data["heating_zone6"])['zoneName']
-            async_add_entities([xcThermostat(coordinator, config_entry.data["heating_zone6_radiator"],
-                zone_name, config_entry.data["heating_zone6"], False)])
-    except:
-        pass
 
 class xcThermostat(CoordinatorEntity, ClimateEntity):
     _attr_target_temperature_step = PRECISION_HALVES
-    _attr_hvac_mode= None
+    _attr_hvac_mode = None
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
-    _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF)
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+    )
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_max_temp = 24
     _attr_min_temp = 12
+    _attr_icon = "mdi:thermometer-lines"
     _enable_turn_on_off_backwards_compatibility = False
 
     def __init__(self, coordinator, id, name, heating_zone, rm):
         super().__init__(coordinator)
         self.id = id
-        self._attr_unique_id = 'climate'+id
+        self._attr_unique_id = 'climate' + id
         self._attr_name = name
-        self.coordinator = coordinator
         self.last_message_time = ''
         self.messages_per_day = ''
         self.temp_pos = 0
-        self._active = False
-        self._cur_temp = None
         self._heating_zone = heating_zone
         self._rm = rm
         coordinator.xc.add_heating_zone(heating_zone)
         self._update_attr()
 
-
-
-    @property
-    def icon(self):
-        return "mdi:thermometer-lines"
-        #else:
-            #return "mdi:thermometer-off"
-         #   return "mdi:exclamation-thick"
-
-
     async def async_set_temperature(self, **kwargs):
-        await self.coordinator.xc.set_temperture(self._heating_zone, kwargs.get(ATTR_TEMPERATURE))
+        temperature = kwargs.get(ATTR_TEMPERATURE)
+        if await self.coordinator.xc.set_temperature(self._heating_zone, temperature):
+            # Show the new target right away instead of snapping back to the
+            # old one until the next diagnostics scan.
+            self._attr_target_temperature = temperature
+        else:
+            _LOGGER.error("Can't set temperature %s", self._heating_zone)
         self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode):
-        if hvac_mode == HVACMode.HEAT:
-            _hvac_mode = True
-        else:
-            _hvac_mode = False
-        if await self.coordinator.xc.set_heatingmode(self._heating_zone, _hvac_mode):
-            self._hvac_mode = hvac_mode
+        heating = hvac_mode == HVACMode.HEAT
+        if await self.coordinator.xc.set_heatingmode(self._heating_zone, heating):
+            self._attr_hvac_mode = hvac_mode
         else:
             _LOGGER.error("Can't set hvac mode %s", self._heating_zone)
         self.async_write_ha_state()
@@ -133,54 +105,44 @@ class xcThermostat(CoordinatorEntity, ClimateEntity):
 
     @callback
     def _update_attr(self) -> None:
-        if self._rm:
+        # The room thermostat reports its temperature on the _u12 datapoint,
+        # a plain radiator on _u0.
+        suffix = '_u12' if self._rm else '_u0'
+        self._attr_current_temperature = self._datapoint_value('xCo:' + self.id + suffix)
+
+        status = self.coordinator.xc.heating_status.get(self._heating_zone, {})
+        if status.get('heating') == 'heating':
+            self._attr_hvac_mode = HVACMode.HEAT
             try:
-                dev = next(x for x in self.coordinator.data if x['id']=='xCo:'+self.id+'_u12')
-                self._attr_current_temperature = float(dev['value'])
-            except:
-                self._attr_current_temperature = None
+                self._attr_target_temperature = float(status['setpoint'])
+            except (KeyError, TypeError, ValueError):
+                self._attr_target_temperature = None
+        elif status:
+            self._attr_hvac_mode = HVACMode.OFF
+            self._attr_target_temperature = None
         else:
-            try:
-                dev = next(x for x in self.coordinator.data if x['id']=='xCo:'+self.id+'_u0')
-                self._attr_current_temperature = float(dev['value'])
-            except:
-                self._attr_current_temperature = None
-
-        _heating_status = self.coordinator.xc.heating_status
-
-        if _heating_status!={}:
-            _status = self.coordinator.xc.heating_status[self._heating_zone]
-
-            if _status!={}:
-                _heating = _status['heating']
-                if bool(_heating=='heating'):
-                    self._attr_hvac_mode = HVACMode.HEAT
-                    self._attr_target_temperature= float(_status['setpoint'])
-                else:
-                    self._attr_hvac_mode = HVACMode.OFF
-                    self._attr_target_temperature= None
-            else:
-                self._attr_target_temperature= None
-                self._attr_hvac_mode = None
-        else:
-            self._attr_target_temperature= None
             self._attr_hvac_mode = None
+            self._attr_target_temperature = None
+
+    def _datapoint_value(self, datapoint_id):
+        try:
+            dev = next(x for x in self.coordinator.data if x['id'] == datapoint_id)
+            return float(dev['value'])
+        except (StopIteration, KeyError, TypeError, ValueError):
+            return None
 
     @property
     def extra_state_attributes(self):
-        stats_id = str('xCo:'+self.id+'_vp').replace('xCo','hdm:xComfort Adapter')
+        stats_id = ('xCo:' + self.id + '_vp').replace('xCo', 'hdm:xComfort Adapter')
+        entry = self.coordinator.xc.log_stats.get(stats_id, {})
+        self.messages_per_day = entry.get('msgsPerDay', '0')
+        self.last_message_time = entry.get('lastMsgTimeStamp', self.last_message_time)
         try:
-            self.last_message_time = self.coordinator.xc.log_stats[stats_id]['lastMsgTimeStamp']
-        except:
-            self.messages_per_day = '0'
-        else:
-            self.messages_per_day = self.coordinator.xc.log_stats[stats_id]['msgsPerDay']
-            try:
-                self.temp_pos = float(self.coordinator.xc.log_stats[stats_id]['eventLog'])
-            except:
-                self.temp_pos = 0
-        return {'Messeges per day': self.messages_per_day, 'Last message': self.last_message_time, 'Position:': self.temp_pos}
-
-##    @property
-##    def _is_device_active(self):
-##        return bool(self.temp_pos>0)
+            self.temp_pos = float(entry['eventLog'])
+        except (KeyError, TypeError, ValueError):
+            self.temp_pos = 0
+        return {
+            'Messages per day': self.messages_per_day,
+            'Last message': self.last_message_time,
+            'Position:': self.temp_pos,
+        }
