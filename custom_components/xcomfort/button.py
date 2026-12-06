@@ -1,37 +1,34 @@
-###Version 1.3.5
-from homeassistant.components.button import ButtonEntity
+"""Button platform: scenes exposed as buttons."""
+
 import logging
 
+from homeassistant.components.button import ButtonEntity
+
 from .const import DOMAIN
+from .entity import XComfortEntity, unclaimed
+
 _LOGGER = logging.getLogger(__name__)
 
+
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    coordinator = hass.data[DOMAIN]
-    i = 0
-    for scene in coordinator.xc.scenes:
-        async_add_entities([xcScene(coordinator, i, scene['id'], scene['name'])])
-        i += 1
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    entities = [
+        xcScene(coordinator, scene['id'], scene['name'])
+        for scene in coordinator.xc.scenes
+    ]
+    async_add_entities(unclaimed(hass, config_entry, "button", entities))
 
-class xcScene(ButtonEntity):
 
-    def __init__(self, coordinator, id, unique_name, name ):
-        self.id = id
-        self._name = name
-        self._unique_id = unique_name
-        self.coordinator = coordinator
-        _LOGGER.debug("xcScene.init() %s", self.name)
+class xcScene(XComfortEntity, ButtonEntity):
 
-    @property
-    def name(self):
-        return self._name
-
-    @property
-    def unique_id(self):
-        return self._unique_id
+    def __init__(self, coordinator, scene_id, name):
+        super().__init__(coordinator, name, scene_id)
+        self._scene_id = scene_id
+        _LOGGER.debug("xcScene.init() %s", name)
 
     async def async_press(self) -> None:
         _LOGGER.debug("Scene %s activation called", self.name)
-        if await self.coordinator.xc.scene(self._unique_id):
-            _LOGGER.debug("Scene %s activation success",self.name)
+        if await self.xc.scene(self._scene_id):
+            _LOGGER.debug("Scene %s activation success", self.name)
         else:
-            _LOGGER.debug("Scene %s activation unsucessful",self.name)
+            _LOGGER.debug("Scene %s activation unsuccessful", self.name)
