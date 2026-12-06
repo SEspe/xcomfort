@@ -74,7 +74,9 @@ class XComfortLogStatsEntity(XComfortEntity):
 
     def _log_stats(self):
         stats_id = self._stats_key.replace(_STATS_KEY_FROM, _STATS_KEY_TO)
-        return self.xc.log_stats.get(stats_id, {})
+        log_stats = self.xc.log_stats
+        stats = log_stats.get(stats_id) if isinstance(log_stats, dict) else None
+        return stats if isinstance(stats, dict) else {}
 
     @property
     def extra_state_attributes(self):

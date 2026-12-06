@@ -105,16 +105,32 @@ def test_binary_sensor_unknown_when_id_missing():
 # --- Smoke sensor -------------------------------------------------------------
 
 @pytest.mark.parametrize("value, expected", [
+    # The only clear value seen on a live SHC, as sent (trailing space) and
+    # with other case/whitespace.
     ("AKTIV", False),
+    ("AKTIV ", False),
+    ("  aktiv  ", False),
     ("?", None),
     ("", None),
     ("ALARM", True),
-    ("RAUCHALARM", None),          # unknown word: never reported as clear
+    ("BRAND", True),
+    ("BRAND AKTIV", True),
     ("ALARM NOCH AKTIV", True),    # 'NO' inside 'NOCH' must not negate
     ("SMOKE NOT CLEARED", True),   # 'OK' inside 'SMOKE' must not read as clear
-    ("KEIN RAUCH", False),
-    ("NO SMOKE", False),
-    ("Kein Alarm", False),
+    # Unseen wordings next to a clear word must not read as clear (review).
+    ("ALARMIERT AKTIV", None),
+    ("BRANDALARM AKTIV", None),
+    ("RAUCHALARM", None),
+    ("AUSGELÖST", None),
+    ("STÖRUNG AKTIV", None),
+    ("AKTIV ?", None),
+    ("INAKTIV", None),
+    ("OK", None),
+    ("NORMAL", None),
+    # Negated alarm phrases were never observed, so they are unknown, not clear.
+    ("KEIN RAUCH", None),
+    ("NO SMOKE", None),
+    ("Kein Alarm", None),
     ("garbage", None),
 ])
 def test_smoke_sensor_maps_shc_values(value, expected):
@@ -129,3 +145,17 @@ def test_light_without_data_row_is_unknown():
     entity = light.xcLight(coordinator, 5, "xCo1", "Dimmer", "DimActuator")
     assert entity.is_on is None
     assert entity.brightness is None
+
+
+# --- Log stats ----------------------------------------------------------------
+
+@pytest.mark.parametrize("log_stats", [[{}], None, {"hdm:xComfort Adapter1": "bad"}])
+def test_attributes_survive_unexpected_log_stats(log_stats):
+    # query() returns [{}] when the SHC cannot be reached; this used to raise
+    # AttributeError in every entity's extra_state_attributes.
+    xc = FakeXC()
+    xc.log_stats = log_stats
+    sensor = binary_sensor.xcSmokeSensor(make_coordinator("AKTIV", xc), 0, "xCo1", "Smoke")
+    attrs = sensor.extra_state_attributes
+    assert attrs["Messages per day"] == ""
+    assert attrs["Last message"] == ""

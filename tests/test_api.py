@@ -140,3 +140,39 @@ def test_set_commands_work_before_the_zone_was_polled(make_api):
     assert run(api.set_temperature("zone9", 21.0)) is True
     assert run(api.set_heatingmode("zone9", True)) is True
     assert api.heating_status["zone9"] == {"setpoint": 21.0, "heating": "heating"}
+
+
+# --- Unreachable SHC during a diagnostics refresh -----------------------------
+
+def test_get_statuses_keeps_last_diagnostics_when_shc_unreachable(make_api):
+    # query() returns [{}] when the SHC cannot be reached. The diagnostics and
+    # heating zone status must keep their last good values instead of storing
+    # the fallback (a list in log_stats broke every entity's attributes) or
+    # raising KeyError on the zone overview.
+    api = reply_with(make_api(), [{}])
+    api.add_heating_zone("hz_1")
+    api.log_stats = {"hdm:xComfort Adapter1": {"msgsPerDay": 3}}
+    api.physical_devices = {"dev": {"deviceUid": "dev"}}
+    api.system_states = {"s": {"statusId": "s"}}
+    api.heating_status = {"hz_1": {"heating": "off", "setpoint": 20.0}}
+
+    assert run(api.get_statuses()) is True
+
+    assert api.log_stats == {"hdm:xComfort Adapter1": {"msgsPerDay": 3}}
+    assert api.physical_devices == {"dev": {"deviceUid": "dev"}}
+    assert api.system_states == {"s": {"statusId": "s"}}
+    assert api.heating_status == {"hz_1": {"heating": "off", "setpoint": 20.0}}
+
+
+def test_get_statuses_reads_zone_overview(make_api):
+    api = make_api()
+    api.add_heating_zone("hz_1")
+
+    async def fake_query(method, params=None):
+        if method == "ClimateFunction/getZoneOverview":
+            return [{"overview": [{"setpoint": "21.5", "typeId": "heating"}]}]
+        return [{}]
+
+    api.query = fake_query
+    run(api.get_statuses())
+    assert api.heating_status["hz_1"] == {"heating": "heating", "setpoint": 21.5}

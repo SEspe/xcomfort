@@ -21,37 +21,37 @@ OFF_STATES = ("OFF", "CLOSE", "CLOSED", "NO MOTION")
 
 # Smoke sensor states. The SHC reports a BinarySmokeSensor as German/English
 # text; the only non-alarm values observed on a live controller were 'AKTIV'
-# (the detector is reporting / OK) and '?' (no current reading). The alarm text
-# could not be observed without setting off a detector, so the alarm tokens
-# below are the plausible ones and SHOULD be confirmed with the detector's test
-# button. Anything unrecognised maps to None (unknown), never to 'clear', so an
-# unseen alarm wording is never misreported as no-smoke.
+# (sent as 'AKTIV ' with a trailing space; the detector is reporting / OK) and
+# '?' (no current reading). The alarm text could not be observed without
+# setting off a detector, so the alarm words below are the plausible ones and
+# SHOULD be confirmed with the detector's test button.
 #
-# All three are matched against whole words, never substrings: 'OK' is inside
-# 'SMOKE' and 'NO' inside 'NOCH', so a substring test could read
-# 'ALARM NOCH AKTIV' as clear.
-SMOKE_OK_TOKENS = frozenset(("AKTIV", "OK", "NORMAL", "BEREIT", "INAKTIV"))
-SMOKE_ALARM_TOKENS = frozenset(("ALARM", "RAUCH", "SMOKE", "FEUER", "FIRE"))
-SMOKE_NEGATIONS = frozenset(("KEIN", "KEINE", "NO", "OHNE"))
+# The mapping is fail-safe. Only a text that is, as a whole, a confirmed clear
+# value reads as clear. Every other text is unknown, including unseen alarm
+# wordings such as 'BRANDALARM AKTIV' and negated phrases such as
+# 'KEIN RAUCH', so an alarm can never be misreported as no-smoke.
+#
+# Alarm words are matched as whole words, never substrings ('NO' is inside
+# 'NOCH', 'OK' inside 'SMOKE').
+SMOKE_CLEAR_VALUES = frozenset(("AKTIV",))
+SMOKE_ALARM_TOKENS = frozenset(("ALARM", "RAUCH", "SMOKE", "FEUER", "FIRE", "BRAND"))
+SMOKE_NEGATIONS = frozenset(("KEIN", "KEINE", "NO", "NOT", "OHNE"))
 
 
 def smoke_state(text):
     """Map the SHC's smoke detector text to True (smoke), False or None.
 
-    An alarm word wins unless the word right before it negates it, as in
-    'KEIN RAUCH' or 'NO SMOKE'. Only a text with no live alarm word and an OK
-    word reads as clear; anything else is unknown.
+    False only when the whole text, ignoring case and extra whitespace, is a
+    confirmed clear value. True when a whole word is an alarm word that is not
+    directly negated. Anything else, a negated alarm word included, is None.
     """
-    words = re.findall(r"\w+", text.upper())
-    negated_alarm = False
-    for i, word in enumerate(words):
-        if word in SMOKE_ALARM_TOKENS:
-            if i > 0 and words[i - 1] in SMOKE_NEGATIONS:
-                negated_alarm = True
-            else:
-                return True
-    if negated_alarm or SMOKE_OK_TOKENS.intersection(words):
+    normalized = " ".join(text.upper().split())
+    if normalized in SMOKE_CLEAR_VALUES:
         return False
+    words = re.findall(r"\w+", normalized)
+    for i, word in enumerate(words):
+        if word in SMOKE_ALARM_TOKENS and not (i > 0 and words[i - 1] in SMOKE_NEGATIONS):
+            return True
     return None
 
 

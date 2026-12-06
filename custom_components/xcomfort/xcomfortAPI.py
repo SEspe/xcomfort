@@ -39,6 +39,19 @@ def _succeeded(result):
     return isinstance(result, dict) and result.get('status') == 'ok'
 
 
+def _index_by(items, key):
+    """Map each dict in items by its key field, skipping anything without it."""
+    indexed = {}
+    if not isinstance(items, list):
+        return indexed
+    for item in items:
+        try:
+            indexed[item[key]] = item
+        except (TypeError, KeyError):
+            _LOGGER.debug("_index_by() item without %s=%s", key, item)
+    return indexed
+
+
 class xcomfortAPI:
     def __init__(self, session: aiohttp.ClientSession, url, zone, username, password, stat_interval):
         self.sessionID = ''
@@ -149,27 +162,39 @@ class xcomfortAPI:
             self.update_counter = self.stat_interval
             self.stat_scan_now = False
 
-            self.log_stats = await self.query('Diagnostics/getPhysicalDevicesWithLogStats')
+            # A failed query() returns [{}] instead of the expected data. In that
+            # case each block below keeps the last good data rather than
+            # storing the fallback, which the entities cannot read.
+            log_stats = await self.query('Diagnostics/getPhysicalDevicesWithLogStats')
+            if isinstance(log_stats, dict):
+                self.log_stats = log_stats
+            else:
+                _LOGGER.warning("get_statuses() unexpected log stats reply, keeping the last one")
 
-            self.physical_devices = {}
-            for device in await self.query('Diagnostics/getPhysicalDevices'):
-                try:
-                    self.physical_devices[device['deviceUid']] = device
-                except (TypeError, KeyError):
-                    _LOGGER.debug("get_statuses() physical device without deviceUid=%s", device)
+            physical_devices = _index_by(
+                await self.query('Diagnostics/getPhysicalDevices'), 'deviceUid')
+            if physical_devices:
+                self.physical_devices = physical_devices
+            else:
+                _LOGGER.warning("get_statuses() no physical devices in reply, keeping the last ones")
 
-            self.system_states = {}
-            for state in await self.query('Diagnostics/getAllSystemStates'):
-                try:
-                    self.system_states[state['statusId']] = state
-                except (TypeError, KeyError):
-                    _LOGGER.debug("get_statuses() system state without statusId=%s", state)
+            system_states = _index_by(
+                await self.query('Diagnostics/getAllSystemStates'), 'statusId')
+            if system_states:
+                self.system_states = system_states
+            else:
+                _LOGGER.warning("get_statuses() no system states in reply, keeping the last ones")
 
             for zone in self.heating_zones:
                 results = await self.query('ClimateFunction/getZoneOverview', [zone])
-                _target_temp = float(results[0]['overview'][0]['setpoint'])
-                _heating = results[0]['overview'][0]['typeId']
-                self.heating_status[zone] = {'heating': _heating, "setpoint": _target_temp}
+                try:
+                    overview = results[0]['overview'][0]
+                    status = {'heating': overview['typeId'],
+                              'setpoint': float(overview['setpoint'])}
+                except (IndexError, KeyError, TypeError, ValueError):
+                    _LOGGER.warning("get_statuses() no overview for heating zone %s, keeping the last one", zone)
+                    continue
+                self.heating_status[zone] = status
 
         self.update_counter -= 1
         return True
