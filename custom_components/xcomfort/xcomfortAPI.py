@@ -147,9 +147,11 @@ class xcomfortAPI:
                 return [{}]
 
         if 'result' not in response:
-            # Neither 'result' nor 'error': log what the SHC actually sent.
-            _LOGGER.debug("%s reply without result: %s", method, response)
-            response['result'] = [{}]
+            # The SHC answered but has no data for this call (for example a zone
+            # with no devices of its own). That is an empty answer, not an
+            # unreachable SHC, so return an empty list rather than the placeholder.
+            _LOGGER.debug("%s reply without result, treating as empty: %s", method, response)
+            return []
         return response['result']
 
     async def _command(self, method, params):

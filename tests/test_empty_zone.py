@@ -38,3 +38,14 @@ def test_unreachable_shc_is_not_a_reply(make_api):
 
     assert api.devices == []
     assert api.reply_received is False
+
+
+def test_reply_without_result_is_an_empty_answer(make_api):
+    # The SHC answers {'id': 1, 'jsonrpc': '2.0'} for a zone it has no data for.
+    api = make_api()
+
+    async def fake_post(rpc_data):
+        return {"id": 1, "jsonrpc": "2.0"}
+
+    api._post_rpc = fake_post
+    assert run(api.query("StatusControlFunction/getDevices", ["hz_2", ""])) == []
