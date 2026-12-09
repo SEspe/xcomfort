@@ -173,6 +173,9 @@ class xcomfortAPI:
         answered = False
         for zone in self.zones:
             result = await self.query(method, params=[zone, ''])
+            # Raw reply per zone, to see what the SHC sends for a zone that
+            # has no devices of its own.
+            _LOGGER.debug("%s zone %s raw reply: %s", method, zone, result)
             if not isinstance(result, list) or result == [{}]:
                 continue
             answered = True
