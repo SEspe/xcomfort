@@ -153,9 +153,9 @@ class XCDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception as err:
             raise UpdateFailed(f"Error talking to the xComfort SHC: {err}") from err
         # The API drops the placeholder rows query() returns when the SHC
-        # cannot be reached, so no devices at all means no zone answered.
-        # Without this the coordinator would report success and every entity
-        # would read None while still claiming to be available.
-        if not self.xc.devices:
-            raise UpdateFailed("No devices received from the SHC")
+        # cannot be reached. Fail only when no zone answered at all: a zone
+        # with no devices of its own (its devices sit in another zone) is a
+        # valid answer and sets up with no entities.
+        if not self.xc.devices and not self.xc.reply_received:
+            raise UpdateFailed("No reply from the SHC")
         return self.xc.devices

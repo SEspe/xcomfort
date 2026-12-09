@@ -78,6 +78,9 @@ class xcomfortAPI:
         self.stat_interval = stat_interval
         self.stat_scan_now = False
         self.is_connected = False
+        # True when the SHC answered the last device query, even with an empty
+        # list. A zone with no devices of its own is an answer, not a failure.
+        self.reply_received = False
 
     async def connect(self):
         _LOGGER.debug("connect()")
@@ -162,26 +165,31 @@ class xcomfortAPI:
         A device or scene can be listed in more than one zone (a root zone
         holds everything); it is kept once, with the first zone it came from.
         Placeholder rows (query() returns [{}] when the SHC is unreachable)
-        are dropped. Returns (items, {id: zone}).
+        are dropped. Returns (items, {id: zone}, answered), where answered is
+        True if any zone gave a real reply, even an empty list.
         """
         items = []
         item_zones = {}
+        answered = False
         for zone in self.zones:
             result = await self.query(method, params=[zone, ''])
-            if not isinstance(result, list):
+            if not isinstance(result, list) or result == [{}]:
                 continue
+            answered = True
             for item in result:
                 item_id = item.get('id') if isinstance(item, dict) else None
                 if item_id is None or item_id in item_zones:
                     continue
                 item_zones[item_id] = zone
                 items.append(item)
-        return items, item_zones
+        return items, item_zones, answered
 
     async def get_statuses(self):
         _LOGGER.debug("get_statuses() counter=%d, stat_interval=%d", self.update_counter, self.stat_interval)
-        self.devices, self.device_zones = await self._query_zones('StatusControlFunction/getDevices')
-        self.scenes, self.scene_zones = await self._query_zones('SceneFunction/getScenes')
+        self.devices, self.device_zones, devices_answered = await self._query_zones(
+            'StatusControlFunction/getDevices')
+        self.scenes, self.scene_zones, _ = await self._query_zones('SceneFunction/getScenes')
+        self.reply_received = devices_answered
 
         # The diagnostics calls below are heavier and change rarely, so they run
         # only every stat_interval refreshes (or on demand via stat_scan_now).
