@@ -147,6 +147,8 @@ class xcomfortAPI:
                 return [{}]
 
         if 'result' not in response:
+            # Neither 'result' nor 'error': log what the SHC actually sent.
+            _LOGGER.debug("%s reply without result: %s", method, response)
             response['result'] = [{}]
         return response['result']
 
