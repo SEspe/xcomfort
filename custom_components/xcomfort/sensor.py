@@ -16,7 +16,7 @@ from homeassistant.const import (
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, XComfortEntity
+from .entity import XComfortDeviceEntity, XComfortEntity, zone_battery_devices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,9 +68,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
                 break
 
     # Battery and signal state belong to the physical unit, not to the
-    # datapoints it exposes, so these come from the diagnostics call rather
-    # than from the zone's device list.
-    for uid, device in coordinator.xc.get_battery_devices().items():
+    # datapoints it exposes, so these come from the diagnostics call. Only the
+    # units with a device in the selected zones get a battery sensor.
+    batteries = zone_battery_devices(coordinator.data, coordinator.xc.get_battery_devices())
+    for uid, device in batteries.items():
         entities.append(xcBattery(coordinator, uid, device['name']))
     if coordinator.xc.get_battery_status():
         entities.append(xcBatteryStatus(coordinator))

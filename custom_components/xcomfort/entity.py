@@ -18,6 +18,15 @@ _STATS_KEY_FROM = "xCo"
 _STATS_KEY_TO = "hdm:xComfort Adapter"
 
 
+def adapter_number(text):
+    """The adapter number in an SHC id.
+
+    A device id such as 'xCo:5618956_u0' and a physical unit uid such as
+    'hdm:xComfort Adapter:5618956' share the number 5618956.
+    """
+    return str(text).rsplit(":", 1)[-1].split("_")[0]
+
+
 class XComfortEntity(CoordinatorEntity):
     """Common wiring for every xComfort entity."""
 
@@ -88,3 +97,15 @@ class XComfortDeviceEntity(XComfortLogStatsEntity):
     @property
     def _value(self):
         return self._row.get("value")
+
+
+def zone_battery_devices(devices, batteries):
+    """The battery units that have a device in the selected zones.
+
+    ``devices`` is the zone device list, ``batteries`` the physical units keyed
+    by uid. A unit is kept when its adapter number matches a device's.
+    """
+    adapters = {
+        adapter_number(d["id"]) for d in devices if isinstance(d, dict) and d.get("id")
+    }
+    return {uid: dev for uid, dev in batteries.items() if adapter_number(uid) in adapters}

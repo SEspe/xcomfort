@@ -12,10 +12,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN
+from .entity import zone_battery_devices
 from .settings import (
     CONF_PASSWORD,
     CONF_URL,
     CONF_USERNAME,
+    entry_heating,
     entry_scan_interval,
     entry_zones,
     merge_options,
@@ -26,6 +28,10 @@ from .xcomfortAPI import xcomfortAPI
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor", "light", "switch", "button", "cover", "climate"]
+
+# Entries whose options changed and whose unselected zones' entities should be
+# removed once the entry is set up again.
+PRUNE_KEY = f"{DOMAIN}_prune"
 
 
 async def async_setup(hass, config):
@@ -98,9 +104,12 @@ async def async_setup_entry(hass, config_entry):
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
 
-    # Changing the zones or heating zones in the options reloads the entry, so
-    # entities of added zones appear and those of removed zones go away.
-    config_entry.async_on_unload(config_entry.add_update_listener(_async_reload))
+    # After an options change the entry is reloaded: entities of added zones
+    # appear, and the entities of removed zones are cleaned up here.
+    if config_entry.entry_id in hass.data.get(PRUNE_KEY, set()):
+        hass.data[PRUNE_KEY].discard(config_entry.entry_id)
+        _async_prune_unclaimed(hass, config_entry, coordinator)
+    config_entry.async_on_unload(config_entry.add_update_listener(_async_options_updated))
 
     # The service is global, not per entry; register it once and let it dump
     # every configured SHC.
@@ -118,8 +127,31 @@ async def async_setup_entry(hass, config_entry):
     return True
 
 
-async def _async_reload(hass, config_entry):
+async def _async_options_updated(hass, config_entry):
+    hass.data.setdefault(PRUNE_KEY, set()).add(config_entry.entry_id)
     await hass.config_entries.async_reload(config_entry.entry_id)
+
+
+def _async_prune_unclaimed(hass, config_entry, coordinator):
+    """Remove this entry's entities that no selected zone provides.
+
+    Unticking a zone only stops its entities being set up; their registry
+    entries would stay behind as unavailable. Runs only after an options change,
+    never on an ordinary restart, so a short SHC outage cannot delete entities.
+    """
+    keep = {d["id"] for d in coordinator.data if isinstance(d, dict) and d.get("id")}
+    keep |= {s["id"] for s in coordinator.xc.scenes if isinstance(s, dict) and s.get("id")}
+    batteries = zone_battery_devices(coordinator.data, coordinator.xc.get_battery_devices())
+    keep |= {f"{uid}_battery" for uid in batteries}
+    if coordinator.xc.get_battery_status():
+        keep.add("xcomfort_batteries")
+    keep |= {h["radiator"] for h in entry_heating(config_entry) if h.get("radiator")}
+
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, config_entry.entry_id):
+        if entity.unique_id not in keep:
+            _LOGGER.info("Removing %s: its zone is no longer selected", entity.entity_id)
+            registry.async_remove(entity.entity_id)
 
 
 def _host_slug(url):

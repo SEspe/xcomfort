@@ -49,3 +49,24 @@ def test_reply_without_result_is_an_empty_answer(make_api):
 
     api._post_rpc = fake_post
     assert run(api.query("StatusControlFunction/getDevices", ["hz_2", ""])) == []
+
+
+def test_battery_only_for_units_with_a_device_in_the_selected_zones():
+    from xcomfort.entity import zone_battery_devices
+
+    devices = [{"id": "xCo:5618956_u0"}, {"id": "xCo:5565705_u1"}]
+    batteries = {
+        "hdm:xComfort Adapter:5618956": {"name": "SEN_WC"},
+        "hdm:xComfort Adapter:5493439": {"name": "Other room"},
+    }
+
+    kept = zone_battery_devices(devices, batteries)
+
+    assert list(kept) == ["hdm:xComfort Adapter:5618956"]
+
+
+def test_adapter_number_from_device_id_and_unit_uid():
+    from xcomfort.entity import adapter_number
+
+    assert adapter_number("xCo:5618956_u0") == "5618956"
+    assert adapter_number("hdm:xComfort Adapter:5618956") == "5618956"
