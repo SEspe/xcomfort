@@ -9,7 +9,7 @@ from homeassistant.components.binary_sensor import (
 )
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, unclaimed
+from .entity import XComfortDeviceEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
             # anything else, and the SHC does not say which, so it gets no device
             # class and the user can assign one in Home Assistant.
             entities.append(xcBinarySensor(coordinator, index, device['id'], device['name'], None))
-    async_add_entities(unclaimed(hass, config_entry, "binary_sensor", entities))
+    async_add_entities(entities)
 
 
 class xcBinarySensor(XComfortDeviceEntity, BinarySensorEntity):

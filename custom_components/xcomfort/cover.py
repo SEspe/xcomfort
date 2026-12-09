@@ -5,7 +5,7 @@ import logging
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 
 from .const import DOMAIN
-from .entity import XComfortDeviceEntity, unclaimed
+from .entity import XComfortDeviceEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         for index, device in enumerate(coordinator.data)
         if "Shutt" in device['type']
     ]
-    async_add_entities(unclaimed(hass, config_entry, "cover", entities))
+    async_add_entities(entities)
 
 
 class xcShutter(XComfortDeviceEntity, CoverEntity):
